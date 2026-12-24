@@ -100,13 +100,15 @@ Next free task ID: **TASK-006**
 - **Date:** 2026-12-24
 - **Branch:** chore/20261224-TASK-007-first-pr-bootstrap
 - **Type:** chore
-- **Status:** in-progress
-- **Scope:** TODO
+- **Status:** PR opened
+- **Scope:** repo · docs
 - **Changes:**
-  - Ignore *.tsbuildinfo and untrack admin-web/tsconfig.tsbuildinfo (build artifact). Record bootstrap: initial main commit 973c5cb pushed, branch protection enabled, first PR created via scripts/git-task.ps1
-- **Files touched:** TODO
-- **Verification:** TODO
-- **Commit(s):** -
-- **PR:** -
+  - Ignore *.tsbuildinfo and untrack admin-web/tsconfig.tsbuildinfo (build artifact)
+  - Record bootstrap: initial main commit 973c5cb pushed, branch protection enabled, first PR created via scripts/git-task.ps1
+  - Fix scripts/git-task.ps1 staging for ignored-and-untracked paths (deletion already staged)
+- **Files touched:** `.gitignore`, `admin-web/tsconfig.tsbuildinfo` (deleted), `docs/task-history.md`, `scripts/git-task.ps1`
+- **Verification:** scripts DryRun OK; real run created branch `chore/20261224-TASK-007-first-pr-bootstrap`, commit `6afad65`, PR #1; CI pending on PR (Backend tests / Mobile typecheck / Admin build)
+- **Commit(s):** `6afad65` + this completion commit
+- **PR:** #1 https://github.com/ashim-nepal/EAuto-app/pull/1
 
-<!-- Copy the template from git_update.md Â§5 for the next task (TASK-006). -->
+<!-- Copy the template from git_update.md §5 for the next task (TASK-008). -->
