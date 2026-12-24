@@ -199,8 +199,25 @@ if ($bad.Count -gt 0) {
 }
 Write-Host "`nStaging $($paths.Count) changed path(s):"
 $paths | ForEach-Object { Write-Host "  $_" }
-git add -- $paths
-if ($LASTEXITCODE -ne 0) { throw "git add failed." }
+# Stage explicit paths only. Ignored-and-untracked paths (e.g. a build
+# artifact removed with `git rm --cached`) are skipped: their deletion is
+# already staged and `git add` errors on such pathspecs.
+$stagePaths = @()
+foreach ($p in $paths) {
+    git check-ignore -q -- $p 2>$null
+    $isIgnored = ($LASTEXITCODE -eq 0)
+    git ls-files --error-unmatch -- $p 2>$null | Out-Null
+    $isTracked = ($LASTEXITCODE -eq 0)
+    if ($isIgnored -and -not $isTracked) {
+        Write-Host "Skipping ignored untracked path (nothing to stage): $p"
+        continue
+    }
+    $stagePaths += $p
+}
+if ($stagePaths.Count -gt 0) {
+    git add -A -- $stagePaths
+    if ($LASTEXITCODE -ne 0) { throw "git add failed." }
+}
 git diff --cached --stat
 
 # --- 5. Commit -----------------------------------------------------------------
