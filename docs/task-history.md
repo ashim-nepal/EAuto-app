@@ -146,5 +146,5 @@ Next free task ID: **TASK-011**
   - Docs: `docs/project-modules/atmos.md` runtime behaviour + endpoints; `.env.example` retention setting
 - **Files touched:** `backend/app/modules/atmos/__init__.py`, `backend/app/services/telemetry_rollup.py` (new), `backend/app/api/v1/endpoints/telemetry.py`, `backend/app/core/config.py`, `backend/app/infrastructure/database/store.py`, `backend/app/models/__init__.py`, `worker/main.py`, `device-gateway/serial_gateway.py`, `backend/.env`, `backend/.env.example`, `backend/tests/api/test_atmos.py` (new), `admin-web/src/features/telemetry/TelemetryPage.tsx` (new), `admin-web/src/services/api.ts`, `admin-web/src/types/index.ts`, `admin-web/src/app/App.tsx`, `admin-web/src/layouts/AdminLayout.tsx`, `mobile/src/features/telemetry/TelemetryScreen.tsx`, `mobile/src/services/api.ts`, `mobile/src/types/index.ts`, `docs/project-modules/atmos.md`, `docs/task-history.md`
 - **Verification:** pytest 21 passed (17 pre-existing + 4 new atmos tests); mobile `npx tsc --noEmit` clean; admin `npx tsc -b` + `npx vite build` OK; COM3 verified present (USB-SERIAL CH340)
-- **Commit(s):** pending
-- **PR:** pending
+- **Commit(s):** `f2ff759` + this completion commit
+- **PR:** #3 https://github.com/ashim-nepal/EAuto-app/pull/3
