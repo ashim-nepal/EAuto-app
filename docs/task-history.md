@@ -6,7 +6,7 @@ end. Merged entries are historical record â€” do not rewrite them; only the
 current task's entry may be filled in as its flow advances
 (`in-progress â†’ PR opened â†’ merged`).
 
-Next free task ID: **TASK-006**
+Next free task ID: **TASK-010**
 
 ---
 
@@ -100,7 +100,7 @@ Next free task ID: **TASK-006**
 - **Date:** 2026-12-24
 - **Branch:** chore/20261224-TASK-007-first-pr-bootstrap
 - **Type:** chore
-- **Status:** PR opened
+- **Status:** merged · PR #1 · 43dcbf8
 - **Scope:** repo · docs
 - **Changes:**
   - Ignore *.tsbuildinfo and untrack admin-web/tsconfig.tsbuildinfo (build artifact)
@@ -111,4 +111,19 @@ Next free task ID: **TASK-006**
 - **Commit(s):** `6afad65` + this completion commit
 - **PR:** #1 https://github.com/ashim-nepal/EAuto-app/pull/1
 
-<!-- Copy the template from git_update.md §5 for the next task (TASK-008). -->
+---
+
+## TASK-009 - Add git workflow prompt script
+- **Date:** 2026-12-24
+- **Branch:** docs/20261224-TASK-009-git-workflow-prompt
+- **Type:** docs
+- **Status:** PR opened
+- **Scope:** docs
+- **Changes:**
+  - Add docs/git_workflow.md prompt script so referencing it runs the full track-gates-commit-push-PR flow; link it from docs/git_update.md header
+- **Files touched:** `docs/git_workflow.md` (new), `docs/git_update.md`, `docs/task-history.md`
+- **Verification:** executed via scripts/git-task.ps1 (docs scope: no gates); commit `5b781bc`, PR #2; CI green — Backend tests pass, Mobile typecheck pass, Admin build pass. Also synced merged PR #1 (43dcbf8) into main before branching.
+- **Commit(s):** `5b781bc` + this completion commit
+- **PR:** #2 https://github.com/ashim-nepal/EAuto-app/pull/2
+
+<!-- Copy the template from git_update.md §5 for the next task (TASK-010). -->

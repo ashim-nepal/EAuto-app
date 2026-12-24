@@ -10,6 +10,10 @@
 Companion file: [`task-history.md`](./task-history.md) — the living record of
 every task. It is updated on the task branch, before the commit/push.
 
+Prompt entry point: [`git_workflow.md`](./git_workflow.md) — referencing it
+(`@docs/git_workflow.md <task>`) runs this whole flow (track → gates →
+commit → push → PR) and updates the tracking docs along the way.
+
 ---
 
 ## 1. Principles
