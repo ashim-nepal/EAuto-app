@@ -1,0 +1,47 @@
+"""Typed settings (spec §21). Values come from backend/.env — never hard-code secrets."""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    app_name: str = "EAuto"
+    app_env: str = "development"
+    debug: bool = True
+    log_level: str = "INFO"
+    api_v1_prefix: str = "/api/v1"
+
+    mongodb_uri: str = ""  # empty => in-memory dev store
+    mongodb_database: str = "eauto_dev"
+
+    jwt_secret: str = "dev-only-change-me"
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 15
+    session_absolute_days: int = 7  # absolute per-device session lifetime (spec §7.2)
+
+    web_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    public_status_cache_seconds: int = 15
+
+    seed_demo: bool = True  # dev-only; ignored when app_env == "production"
+
+    mqtt_enabled: bool = False
+    mqtt_broker_host: str = "localhost"
+    mqtt_broker_port: int = 8883
+    mqtt_username: str = ""
+    mqtt_password: str = ""
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [o.strip() for o in self.web_origins.split(",") if o.strip()]
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.lower() == "production"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

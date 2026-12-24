@@ -1,0 +1,97 @@
+# Task History — EAuto
+
+Living record of every task, updated on its task branch **before** commit/push
+(see [`git_update.md`](./git_update.md) §5). Newest entries are appended at the
+end. Merged entries are historical record — do not rewrite them; only the
+current task's entry may be filled in as its flow advances
+(`in-progress → PR opened → merged`).
+
+Next free task ID: **TASK-006**
+
+---
+
+## TASK-001 — Foundation scaffold (backend + Expo mobile + admin web)
+- **Date:** 2026-12-24
+- **Branch:** *(pre-flow; initial scaffold on local repo)*
+- **Type:** feat
+- **Status:** done (local)
+- **Scope:** backend · mobile · admin-web · worker · device-gateway · shared · docs · repo
+- **Changes:**
+  - Monorepo per `EAuto_Master_README_v2.md` §6: FastAPI backend (auth/access, projects/devices, telemetry, commands, logs, alerts, automations, health/admin APIs), Expo Go mobile app, Vite admin console, worker + serial gateway stubs, shared API contracts, VS Code launch/tasks
+  - MongoDB (Motor) store with in-memory dev fallback; Argon2id + JWT + rotating 7-day sessions; role/permission model with presets; demo seed (super-admin, demo operator, Project Atmos)
+- **Files touched:** `backend/`, `mobile/`, `admin-web/`, `worker/`, `device-gateway/`, `shared/`, `docs/`, `.vscode/`, `README.md`
+- **Verification:** `pytest` 11 passed; uvicorn smoke OK; mobile `tsc` clean + Expo export OK; admin `npm run build` OK
+- **Commit(s):** —
+- **PR:** —
+
+## TASK-002 — Super-admin in MongoDB + triple-checked password change
+- **Date:** 2026-12-24
+- **Branch:** *(pre-flow; implemented locally in the same working session)*
+- **Type:** feat
+- **Status:** done (local, Atlas `eauto_dev` seeded)
+- **Scope:** backend · mobile · admin-web
+- **Changes:**
+  - Super-admin seeded in Atlas with password `Superadmin@123`, `must_change_password=true` (via new `python -m app.cli ensure-superadmin`)
+  - Strict password policy (≥12 chars, upper/lower/digit/symbol) enforced server-side on create/change/reset
+  - `POST /auth/change-password`: triple-checked (re-entered current match, hash re-verify, new-password confirm + policy + reuse check); other sessions revoked
+  - `POST /admin/users/{id}/reset-password` (super-admin): temporary password + forced change; backend blocks all other routes with `403 password_change_required` while flagged
+  - Forced/voluntary change-password UI in mobile + admin portal; fixed Mongo naive-vs-aware datetime 500s (store normalization)
+- **Files touched:** `backend/app/core/security.py`, `backend/app/core/permissions.py` (unchanged ref), `backend/app/api/deps.py`, `backend/app/api/v1/endpoints/auth.py`, `backend/app/api/v1/endpoints/users.py`, `backend/app/services/auth_service.py`, `backend/app/services/seed.py`, `backend/app/cli.py`, `backend/app/schemas/*`, `mobile/src/features/auth/ChangePasswordScreen.tsx`, `mobile/src/app/App.tsx→AppRoot.tsx`, `admin-web/src/features/auth/ChangePasswordPage.tsx`, `admin-web/src/components/ChangePasswordForm.tsx`, tests
+- **Verification:** `pytest` 14 passed; live Atlas login + must-change block (`403`) + `/me` OK
+- **Commit(s):** —
+- **PR:** —
+
+## TASK-003 — Expo Go fixes + SDK 58 upgrade + LAN reachability
+- **Date:** 2026-12-24
+- **Branch:** *(pre-flow; implemented locally)*
+- **Type:** fix
+- **Status:** done (local)
+- **Scope:** mobile · backend (launcher) · docs
+- **Changes:**
+  - Diagnosed Expo Go failures: Windows Firewall Node block rules (user-applied Allow rules for 8000/8081), missing `SafeAreaProvider`, `src/app` Expo-Router root confusion (moved to `src/AppRoot.tsx`)
+  - Upgraded Expo 52 → **SDK 58** (expo 58.1.5, RN 0.88.2, React 19.3, TS 6) to match installed Expo Go 58; removed deprecated top-level `splash` config
+  - Mobile API URL now self-heals: derived from Metro `hostUri` when it is a private LAN IP (`mobile/src/config.ts`); backend launcher `backend/run.ps1` always binds `0.0.0.0` (phone reachability)
+- **Files touched:** `mobile/package.json`, `mobile/package-lock.json`, `mobile/app.json`, `mobile/src/config.ts`, `mobile/src/AppRoot.tsx`, `backend/run.ps1`, `README.md`
+- **Verification:** `npx expo install --check` up to date; `expo-doctor` 20/20; `tsc` clean; Expo export OK; Metro manifest + backend public-status reachable via LAN IP `192.168.1.85`
+- **Commit(s):** —
+- **PR:** —
+
+## TASK-004 — Super-admin protection, delete user, premium UI (admin + mobile)
+- **Date:** 2026-12-24
+- **Branch:** *(pre-flow; implemented locally)*
+- **Type:** feat
+- **Status:** done (local)
+- **Scope:** backend · admin-web · mobile
+- **Changes:**
+  - Backend: super-admin accounts cannot be disabled, demoted, or deleted (`403 protected_super_admin`); new super-admin-only `DELETE /admin/users/{id}` cascading sessions + project-access removal, audited
+  - Admin console premium redesign: design system (Inter/Sora, glass gradient theme), inline SVG icon set, icon sidebar + sticky topbar (live API status, avatar identity), gradient hero overview with KPI icon cards, split-screen login, protected badges + two-step delete confirmation in Users
+  - Mobile premium UI: `@expo/vector-icons` + `expo-linear-gradient` (Expo Go-bundled fonts) — icon tab bar, gradient headers, stat tiles, avatar, icon fields/tiles across login/home/projects/devices/alerts/profile/change-password
+- **Files touched:** `backend/app/api/v1/endpoints/users.py`, `admin-web/src/index.css`, `admin-web/src/components/icons.tsx`, `admin-web/src/layouts/AdminLayout.tsx`, `admin-web/src/features/overview/OverviewPage.tsx`, `admin-web/src/features/auth/LoginPage.tsx`, `admin-web/src/features/users/UsersPage.tsx`, `admin-web/src/services/api.ts`, `mobile/package.json`, `mobile/src/components/ui.tsx`, `mobile/src/AppRoot.tsx`, `mobile/src/features/**`, tests
+- **Verification:** `pytest` 17 passed; admin `npm run build` OK; mobile `tsc` clean + SDK 58 export OK (706 modules, icon fonts bundled)
+- **Commit(s):** —
+- **PR:** —
+
+---
+
+## TASK-005 — Implement git_update.md automation (branch/PR flow)
+- **Date:** 2026-12-24
+- **Branch:** *(pre-flow; implementation landed locally, first PR to be opened with this flow)*
+- **Type:** chore
+- **Status:** done (local)
+- **Scope:** repo · docs
+- **Changes:**
+  - `.github/pull_request_template.md` (§7 template)
+  - `scripts/git-task.ps1`: unique task branch (via helper) → tracking entry (stub auto-appended, `-Changes` bullets injected, editor pause unless `-NonInteractive`) → scope gates (pytest/typecheck/build) → secret-path stage abort → Conventional Commit (`Refs: TASK-NNN`) → push → `gh pr create`; never merges; `-DryRun` plan mode
+  - `scripts/new-task-branch.ps1`: next-ID discovery from this file, slug sanitising, local/remote collision checks, main fast-forward (clean trees), branch creation, stub insertion before the template comment
+  - `.vscode/tasks.json`: `git: new task branch` (type/slug inputs), combined gate tasks, mobile typecheck + admin build tasks
+  - `.github/workflows/ci.yml`: PR/push-to-main CI — Backend tests (pytest, memory store), Mobile typecheck, Admin build
+  - GitHub repo settings via API: squash-only merging + auto-delete head branches on merge (`ashim-nepal/EAuto-app`); branch protection pending until first `main` push creates the branch (exact `gh api` command recorded in git_update.md Phase 1)
+  - `docs/git_update.md` §9 updated with implementation status
+- **Files touched:** `.github/pull_request_template.md`, `.github/workflows/ci.yml`, `scripts/git-task.ps1`, `scripts/new-task-branch.ps1`, `.vscode/tasks.json`, `docs/git_update.md`, `docs/task-history.md`
+- **Verification:** both scripts `-DryRun` OK (see session log); `tasks.json` parses as JSON; `ci.yml` parses as YAML; repo settings confirmed via `gh api`
+- **Commit(s):** —
+- **PR:** — (first PR to be opened using this flow)
+
+---
+
+<!-- Copy the template from git_update.md §5 for the next task (TASK-006). -->

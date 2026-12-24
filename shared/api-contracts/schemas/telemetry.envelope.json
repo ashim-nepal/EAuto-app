@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EAuto telemetry envelope v1",
+  "type": "object",
+  "required": ["protocol_version", "message_type", "payload"],
+  "properties": {
+    "protocol_version": { "type": "integer", "const": 1 },
+    "message_type": { "type": "string", "const": "telemetry" },
+    "device_id": { "type": "string" },
+    "project_id": { "type": "string" },
+    "message_id": { "type": "string", "description": "Unique per message; duplicates are de-duplicated" },
+    "sequence": { "type": "integer" },
+    "recorded_at": { "type": "string", "format": "date-time" },
+    "payload": { "type": "object" }
+  }
+}

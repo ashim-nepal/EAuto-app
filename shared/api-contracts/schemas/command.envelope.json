@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EAuto command envelope v1",
+  "type": "object",
+  "required": ["protocol_version", "message_type", "command_id", "device_id", "action", "parameters", "issued_at", "expires_at"],
+  "properties": {
+    "protocol_version": { "type": "integer", "const": 1 },
+    "message_type": { "type": "string", "const": "command" },
+    "command_id": { "type": "string" },
+    "device_id": { "type": "string" },
+    "action": { "type": "string", "description": "Capability key, e.g. servo.angle.set" },
+    "parameters": { "type": "object" },
+    "issued_at": { "type": "string", "format": "date-time" },
+    "expires_at": { "type": "string", "format": "date-time" }
+  }
+}

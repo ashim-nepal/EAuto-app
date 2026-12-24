@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "EAuto",
+    "slug": "eauto",
+    "scheme": "eauto",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.eauto.app"
+    },
+    "android": {
+      "package": "com.eauto.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0b1220"
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-asset"
+    ],
+    "extra": {
+      "apiBaseUrl": "http://192.168.1.85:8000",
+      "eas": {
+        "projectId": "eauto-local-dev"
+      }
+    }
+  }
+}

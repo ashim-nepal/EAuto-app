@@ -1,0 +1,40 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+!.vscode/settings.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+build/
+dist/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+!backend/.env.example
+
+# Node / Expo / Vite
+node_modules/
+.expo/
+dist-web/
+web-build/
+*.log
+npm-debug.log*
+
+# Mobile
+.expo-shared/
+
+# Misc
+*.local

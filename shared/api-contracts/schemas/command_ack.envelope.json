@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EAuto command acknowledgement v1",
+  "type": "object",
+  "required": ["protocol_version", "message_type", "command_id", "device_id", "status"],
+  "properties": {
+    "protocol_version": { "type": "integer", "const": 1 },
+    "message_type": { "type": "string", "const": "command_ack" },
+    "command_id": { "type": "string" },
+    "device_id": { "type": "string" },
+    "status": { "type": "string", "enum": ["received", "executing", "executed", "rejected", "failed"] },
+    "result": { "type": "object" },
+    "reported_at": { "type": "string", "format": "date-time" }
+  }
+}
