@@ -20,7 +20,7 @@ log = get_logger("eauto.db")
 
 COLLECTIONS = (
     "users", "sessions", "projects", "project_access", "devices", "device_credentials",
-    "device_states", "telemetry", "commands", "automations", "automation_runs",
+    "device_states", "telemetry", "telemetry_hourly", "commands", "automations", "automation_runs",
     "alerts", "project_logs", "audit_logs", "system_events", "health_checks",
 )
 
@@ -102,6 +102,7 @@ class MongoStore:
             ("project_access", [("user_id", 1), ("project_id", 1)], {"unique": True}),
             ("devices", [("project_id", 1), ("device_key", 1)], {"unique": True}),
             ("telemetry", [("project_id", 1), ("device_id", 1), ("received_at", -1)], {}),
+            ("telemetry_hourly", [("project_id", 1), ("device_id", 1), ("hour_start", -1)], {"unique": True}),
             ("commands", [("project_id", 1), ("device_id", 1), ("created_at", -1)], {}),
             ("commands", [("idempotency_key", 1)], {"sparse": True}),
             ("project_logs", [("project_id", 1), ("created_at", -1)], {}),

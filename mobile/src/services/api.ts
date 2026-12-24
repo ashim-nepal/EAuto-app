@@ -1,7 +1,7 @@
 import { API_V1 } from '../config';
 import { clearRefreshToken, loadRefreshToken, saveRefreshToken } from '../storage/secure';
 import type {
-  Alert, AuthInfo, Command, Device, DeviceState, Project, ProjectLog, ServiceStatus, Session, TelemetryPoint, User,
+  Alert, AuthInfo, Command, Device, DeviceState, HourlyRecord, LatestState, Project, ProjectLog, ServiceStatus, Session, TelemetryPoint, User,
 } from '../types';
 
 export class ApiError extends Error {
@@ -168,14 +168,29 @@ export async function fetchDevice(deviceId: string): Promise<Device> {
   return get<Device>(`/devices/${deviceId}`);
 }
 
-export async function fetchLatestTelemetry(projectId: string): Promise<DeviceState[]> {
-  return get<DeviceState[]>(`/projects/${projectId}/telemetry/latest`);
+export async function fetchLatestTelemetry(projectId: string): Promise<LatestState[]> {
+  return get<LatestState[]>(`/projects/${projectId}/telemetry/latest`);
 }
 
 export async function fetchTelemetryHistory(projectId: string, deviceId?: string, page = 1, pageSize = 50): Promise<{ items: TelemetryPoint[]; total: number }> {
   const q = new URLSearchParams({ page: String(page), page_size: String(pageSize) });
   if (deviceId) q.set('device_id', deviceId);
   return get(`/projects/${projectId}/telemetry/history?${q.toString()}`);
+}
+
+// ---- Atmos latest state + hourly rollup (project Atmos policy) ----
+
+export async function fetchHourlyTelemetry(projectId: string, deviceId?: string): Promise<{ items: HourlyRecord[]; total: number }> {
+  const q = new URLSearchParams();
+  if (deviceId) q.set('device_id', deviceId);
+  const qs = q.toString();
+  return get(`/projects/${projectId}/telemetry/hourly${qs ? `?${qs}` : ''}`);
+}
+
+/** Fetch an export (csv/json) as text. The API requires telemetry.export permission. */
+export async function fetchTelemetryExport(path: string): Promise<string> {
+  const result = await request<unknown>(path);
+  return typeof result === 'string' ? result : JSON.stringify(result, null, 2);
 }
 
 // ---- Commands ----

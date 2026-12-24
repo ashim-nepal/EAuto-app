@@ -23,6 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 from app.core.config import get_settings  # noqa: E402
 from app.infrastructure.database.store import create_store  # noqa: E402
 from app.services.audit_service import write_system_event  # noqa: E402
+from app.services.telemetry_rollup import run_rollups  # noqa: E402
 
 
 async def heartbeat_loop(store, interval: int) -> None:
@@ -33,15 +34,31 @@ async def heartbeat_loop(store, interval: int) -> None:
         await asyncio.sleep(interval)
 
 
+async def rollup_loop(store, settings, interval: int) -> None:
+    """Hourly-average completed hours and prune aged raw rows (Atmos policy)."""
+    while True:
+        try:
+            summary = await run_rollups(store, retention_hours=settings.telemetry_raw_retention_hours)
+            if summary["hours_rolled"]:
+                print(f"[worker] rollup: {summary['hours_rolled']} hour(s) averaged, {summary['raw_deleted']} raw deleted", flush=True)
+        except Exception as exc:  # keep heartbeat alive on rollup errors
+            print(f"[worker] rollup error ({type(exc).__name__})", flush=True)
+        await asyncio.sleep(interval)
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description="EAuto persistent worker")
     parser.add_argument("--interval", type=int, default=int(os.environ.get("WORKER_HEARTBEAT_INTERVAL", "30")))
+    parser.add_argument("--rollup-interval", type=int, default=int(os.environ.get("WORKER_ROLLUP_INTERVAL_SECONDS", "60")))
     args = parser.parse_args()
     settings = get_settings()
     store = await create_store(settings)
     try:
         # MQTT automation/command consumers attach here in Phase 11/12.
-        await heartbeat_loop(store, args.interval)
+        await asyncio.gather(
+            heartbeat_loop(store, args.interval),
+            rollup_loop(store, settings, args.rollup_interval),
+        )
     except KeyboardInterrupt:
         print("[worker] stopped")
     finally:

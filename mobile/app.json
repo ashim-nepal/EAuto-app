@@ -21,7 +21,9 @@
     },
     "plugins": [
       "expo-secure-store",
-      "expo-asset"
+      "expo-asset",
+      "expo-file-system",
+      "expo-sharing"
     ],
     "extra": {
       "apiBaseUrl": "http://192.168.1.85:8000",
