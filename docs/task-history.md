@@ -111,4 +111,19 @@ Next free task ID: **TASK-006**
 - **Commit(s):** `6afad65` + this completion commit
 - **PR:** #1 https://github.com/ashim-nepal/EAuto-app/pull/1
 
+---
+
+## TASK-009 - Add git workflow prompt script
+- **Date:** 2026-12-24
+- **Branch:** docs/20261224-TASK-009-git-workflow-prompt
+- **Type:** docs
+- **Status:** in-progress
+- **Scope:** TODO
+- **Changes:**
+  - Add docs/git_workflow.md prompt script so referencing it runs the full track-gates-commit-push-PR flow; link it from docs/git_update.md header
+- **Files touched:** TODO
+- **Verification:** TODO
+- **Commit(s):** -
+- **PR:** -
+
 <!-- Copy the template from git_update.md §5 for the next task (TASK-008). -->
