@@ -55,6 +55,39 @@ export interface DeviceState {
   received_at?: string | null;
 }
 
+export interface FieldStats {
+  avg: number;
+  min: number;
+  max: number;
+  last: number;
+  count: number;
+}
+
+export interface HourlyRecord {
+  id: string;
+  project_id: string;
+  device_id: string;
+  hour_start: string;
+  temperature_c: FieldStats | null;
+  relative_humidity_pct: FieldStats | null;
+  sensor_error_count: number;
+  samples: number;
+  first_at?: string | null;
+  last_at?: string | null;
+}
+
+export interface LatestState {
+  id: string;
+  device_id: string;
+  project_id: string;
+  payload: Record<string, unknown>;
+  status?: string | null;
+  sensor_ok?: boolean | null;
+  thresholds?: Record<string, number> | null;
+  sequence?: number | null;
+  received_at?: string | null;
+}
+
 export interface Command {
   id: string;
   project_id: string;

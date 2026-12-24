@@ -27,6 +27,10 @@ class Settings(BaseSettings):
 
     seed_demo: bool = True  # dev-only; ignored when app_env == "production"
 
+    # Atmos storage policy: raw readings kept this many hours after their
+    # hour has been averaged into telemetry_hourly, then deleted.
+    telemetry_raw_retention_hours: float = 24.0
+
     mqtt_enabled: bool = False
     mqtt_broker_host: str = "localhost"
     mqtt_broker_port: int = 8883

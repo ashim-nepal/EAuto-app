@@ -1,4 +1,4 @@
-﻿# Task History â€” EAuto
+# Task History â€” EAuto
 
 Living record of every task, updated on its task branch **before** commit/push
 (see [`git_update.md`](./git_update.md) Â§5). Newest entries are appended at the
@@ -6,7 +6,7 @@ end. Merged entries are historical record â€” do not rewrite them; only the
 current task's entry may be filled in as its flow advances
 (`in-progress â†’ PR opened â†’ merged`).
 
-Next free task ID: **TASK-010**
+Next free task ID: **TASK-011**
 
 ---
 
@@ -126,4 +126,25 @@ Next free task ID: **TASK-010**
 - **Commit(s):** `5b781bc` + this completion commit
 - **PR:** #2 https://github.com/ashim-nepal/EAuto-app/pull/2
 
-<!-- Copy the template from git_update.md §5 for the next task (TASK-010). -->
+<!-- Copy the template from git_update.md §5 for the next task (TASK-011). -->
+
+## TASK-010 - Project Atmos rollup, status-change logs/alerts, gateway COM3, admin/mobile telemetry
+- **Date:** 2026-12-24
+- **Branch:** feat/20261224-TASK-010-atmos-telemetry
+- **Type:** feat
+- **Status:** in-progress (PR pending)
+- **Scope:** backend (atmos module, rollup service, telemetry endpoints, worker loop) · device-gateway · admin-web · mobile · docs
+- **Changes:**
+  - `backend/app/modules/atmos`: payload normalisation (`temperature` -> `temperature_c`, `humidity` -> `relative_humidity_pct`), threshold merging (defaults 30/35 °C, 70/80 %), status evaluation from `sensor_ok` + thresholds, hour bucketing helpers
+  - Telemetry ingest (`POST /api/v1/devices/{device_id}/telemetry`, X-Device-Key or user bearer): duplicate `message_id` short-circuit, device_states tracking, status-change-only project logs (`atmos.status`) and alerts (warning/critical/sensor_error), device `last_seen_at`/status update
+  - New endpoints: `GET /projects/{project_id}/telemetry/latest`, `.../telemetry/hourly`, `.../telemetry/export` (csv/json, hourly|raw), `POST /projects/{project_id}/telemetry/rollup`, `GET /projects/{project_id}/analytics/summary`; permissions telemetry.view / telemetry.export
+  - Storage policy: hourly averages into `telemetry_hourly` (id `<device>:<YYYYMMDDTHH>`); raw rows pruned after `TELEMETRY_RAW_RETENTION_HOURS` (default 24, added to Settings + `.env.example`); worker rollup loop (`WORKER_ROLLUP_INTERVAL_SECONDS`)
+  - Store: `telemetry_hourly` collection + index registration (store.py, models)
+  - Gateway `device-gateway/serial_gateway.py`: default port COM3 (env `EAUTO_SERIAL_PORT`), newline-delimited JSON parse (object or array), X-Device-Key forward, pyserial required
+  - Admin: new Telemetry & Atmos page (`/telemetry`) with latest states, hourly rollups, alerts, export buttons (csv/json × hourly/raw) and manual rollup trigger; api client gained fetchLatestTelemetry/fetchHourlyTelemetry/fetchAlerts/acknowledgeAlert/downloadTelemetry
+  - Mobile: Telemetry screen shows latest Atmos states, hourly rollups, sensor-error KPI; CSV/JSON downloads (hourly + raw) save to the app document directory via expo-file-system/legacy; api client gained fetchLatestTelemetry/fetchHourlyTelemetry/fetchTelemetryExport
+  - Docs: `docs/project-modules/atmos.md` runtime behaviour + endpoints; `.env.example` retention setting
+- **Files touched:** `backend/app/modules/atmos/__init__.py`, `backend/app/services/telemetry_rollup.py` (new), `backend/app/api/v1/endpoints/telemetry.py`, `backend/app/core/config.py`, `backend/app/infrastructure/database/store.py`, `backend/app/models/__init__.py`, `worker/main.py`, `device-gateway/serial_gateway.py`, `backend/.env`, `backend/.env.example`, `backend/tests/api/test_atmos.py` (new), `admin-web/src/features/telemetry/TelemetryPage.tsx` (new), `admin-web/src/services/api.ts`, `admin-web/src/types/index.ts`, `admin-web/src/app/App.tsx`, `admin-web/src/layouts/AdminLayout.tsx`, `mobile/src/features/telemetry/TelemetryScreen.tsx`, `mobile/src/services/api.ts`, `mobile/src/types/index.ts`, `docs/project-modules/atmos.md`, `docs/task-history.md`
+- **Verification:** pytest 21 passed (17 pre-existing + 4 new atmos tests); mobile `npx tsc --noEmit` clean; admin `npx tsc -b` + `npx vite build` OK; COM3 verified present (USB-SERIAL CH340)
+- **Commit(s):** `f2ff759` + this completion commit
+- **PR:** #3 https://github.com/ashim-nepal/EAuto-app/pull/3

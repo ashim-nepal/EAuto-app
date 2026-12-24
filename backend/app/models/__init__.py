@@ -2,7 +2,7 @@
 
 COLLECTIONS = (
     "users", "sessions", "projects", "project_access", "devices", "device_credentials",
-    "device_states", "telemetry", "commands", "automations", "automation_runs",
+    "device_states", "telemetry", "telemetry_hourly", "commands", "automations", "automation_runs",
     "alerts", "project_logs", "audit_logs", "system_events", "notification_preferences",
     "health_checks",
 )

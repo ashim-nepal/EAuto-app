@@ -9,6 +9,7 @@ import { UsersPage } from '../features/users/UsersPage';
 import { ProjectsPage } from '../features/projects/ProjectsPage';
 import { DevicesPage } from '../features/devices/DevicesPage';
 import { HealthPage } from '../features/health/HealthPage';
+import { TelemetryPage } from '../features/telemetry/TelemetryPage';
 import { LogsPage } from '../features/logs/LogsPage';
 import { AuditPage } from '../features/logs/AuditPage';
 import { SettingsPage } from '../features/settings/SettingsPage';
@@ -114,6 +115,7 @@ export default function App() {
             }
           />
           <Route path="/health" element={<HealthPage />} />
+          <Route path="/telemetry" element={<TelemetryPage />} />
           <Route path="/logs" element={<LogsPage />} />
           <Route
             path="/audit"
