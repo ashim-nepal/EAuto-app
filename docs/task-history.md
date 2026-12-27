@@ -6,7 +6,7 @@ end. Merged entries are historical record â€” do not rewrite them; only the
 current task's entry may be filled in as its flow advances
 (`in-progress â†’ PR opened â†’ merged`).
 
-Next free task ID: **TASK-011**
+Next free task ID: **TASK-012**
 
 ---
 
@@ -148,3 +148,22 @@ Next free task ID: **TASK-011**
 - **Verification:** pytest 21 passed (17 pre-existing + 4 new atmos tests); mobile `npx tsc --noEmit` clean; admin `npx tsc -b` + `npx vite build` OK; COM3 verified present (USB-SERIAL CH340)
 - **Commit(s):** `f2ff759` + this completion commit
 - **PR:** #3 https://github.com/ashim-nepal/EAuto-app/pull/3
+
+<!-- Copy the template from git_update.md §5 for the next task (TASK-012). -->
+
+## TASK-011 - Fix Atmos COM3 gateway autosave (9600 baud, config file, retry queue, worker Mongo settings)
+- **Date:** 2026-12-27
+- **Branch:** fix/20261227-TASK-011-atmos-gateway-autosave
+- **Type:** fix
+- **Status:** in-progress (PR pending)
+- **Scope:** device-gateway · backend config · docs
+- **Changes:**
+  - Root causes of "no serial data received": gateway defaulted to 115200 baud (firmware is 9600), no gateway process was running with device credentials, Arduino IDE Serial Monitor held COM3 exclusively, and the worker launched from repo root silently fell back to the in-memory store (cwd-relative .env)
+  - `device-gateway/serial_gateway.py`: default baud 9600; config from env vars or `device-gateway/.env`; chunk-buffered line parsing (no split-line loss); in-memory retry queue for failed uploads; backend reachability check and HTTP error bodies in logs; port-locked hint with backoff recovery
+  - `device-gateway/run-gateway.ps1` launcher + `device-gateway/.env.example`; real key rotated for seeded device `device-atmos-001` in MongoDB (`api_key_hash`) and stored only in gitignored `device-gateway/.env`; device record corrected to Arduino Uno / usb_serial
+  - `backend/app/core/config.py`: `env_file` resolved relative to the backend package, so API/worker/CLIs load `backend/.env` from any working directory (missing file still tolerated for CI)
+  - Docs: Atmos runbook device-ingest section updated (9600 baud, config, launcher, Serial Monitor warning)
+- **Files touched:** `device-gateway/serial_gateway.py`, `device-gateway/run-gateway.ps1` (new), `device-gateway/.env.example` (new), `backend/app/core/config.py`, `docs/project-modules/atmos.md`, `docs/task-history.md`
+- **Verification:** live on this machine — COM3 probed at multiple bauds (only 9600 yields clean JSON); gateway running and posting 201s; Mongo `eauto_dev` telemetry rows growing (1993 at check time), latest payload canonical (`temperature_c`), device_states tracked, zero spurious logs/alerts on steady readings; worker on MongoDB store averaged 1 completed hour into `telemetry_hourly`
+- **Commit(s):** pending
+- **PR:** pending

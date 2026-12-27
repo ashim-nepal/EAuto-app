@@ -1,12 +1,17 @@
 """Typed settings (spec §21). Values come from backend/.env — never hard-code secrets."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# backend/.env resolved relative to this file (backend/app/core/config.py),
+# so the API, worker and CLIs find the same config from any working directory.
+_BACKEND_ENV = Path(__file__).resolve().parents[2] / ".env"
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=_BACKEND_ENV, env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "EAuto"
     app_env: str = "development"

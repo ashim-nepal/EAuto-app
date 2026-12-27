@@ -53,8 +53,15 @@ platform core.
 `POST /api/v1/devices/{device_id}/telemetry` with `X-Device-Key` (device
 API key) or a user bearer with `telemetry.view`. Duplicates are detected
 by `message_id`. Gateway: `device-gateway/serial_gateway.py` defaults to
-COM3 (`EAUTO_SERIAL_PORT` to override), parses newline-delimited JSON (one
-object or an array) and posts each reading to the ingest endpoint.
+COM3 at **9600 baud** (the Atmos firmware speed; `EAUTO_SERIAL_PORT` /
+`EAUTO_SERIAL_BAUD` override), parses newline-delimited JSON (one object or
+an array) and posts each reading to the ingest endpoint. Failed uploads are
+queued in memory and retried, so readings are not lost while the backend
+restarts. Configuration comes from environment variables or
+`device-gateway/.env` (gitignored; see `device-gateway/.env.example`);
+start it with `device-gateway/run-gateway.ps1`. Only one process may own
+COM3: close the Arduino IDE Serial Monitor tab while the gateway runs —
+the gateway detects the lock, warns, and recovers automatically.
 
 ### UI
 
