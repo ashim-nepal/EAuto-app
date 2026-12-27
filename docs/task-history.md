@@ -174,7 +174,7 @@ Next free task ID: **TASK-013**
 - **Date:** 2026-12-27
 - **Branch:** fix/20261227-TASK-011-atmos-gateway-autosave (continued; PR #4)
 - **Type:** feat
-- **Status:** in-progress (same PR)
+- **Status:** PR opened (updated #4)
 - **Scope:** backend (ingest throttle, rollup ladder, series/tier endpoints, live fields) · admin-web · mobile · docs
 - **Changes:**
   - Ingest throttle: at most 1 stored raw record per device per 15s (`TELEMETRY_KEEP_INTERVAL_SECONDS`), status transitions always stored; device `last_seen_at` and status-change logs/alerts still run on every reading
@@ -185,5 +185,5 @@ Next free task ID: **TASK-013**
   - Docs: Atmos runbook storage ladder, endpoints, UI and verification updated
 - **Files touched:** `backend/app/api/v1/endpoints/telemetry.py`, `backend/app/services/telemetry_rollup.py`, `backend/app/core/config.py`, `backend/app/infrastructure/database/store.py`, `backend/app/models/__init__.py`, `backend/tests/api/test_atmos.py`, `mobile/src/features/telemetry/TelemetryScreen.tsx`, `mobile/src/components/ui.tsx`, `mobile/src/services/api.ts`, `mobile/src/types/index.ts`, `mobile/package.json`, `mobile/package-lock.json`, `mobile/app.json`, `admin-web/src/features/telemetry/TelemetryPage.tsx`, `admin-web/src/services/api.ts`, `admin-web/src/types/index.ts`, `docs/project-modules/atmos.md`, `docs/task-history.md`
 - **Verification:** backend pytest 22 passed (atmos tests updated for throttle + ladder + series); live worker restarted on ladder code
-- **Commit(s):** pending
+- **Commit(s):** `fe0c88e` + this completion commit
 - **PR:** #4 (updated)
