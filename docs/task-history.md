@@ -165,5 +165,5 @@ Next free task ID: **TASK-012**
   - Docs: Atmos runbook device-ingest section updated (9600 baud, config, launcher, Serial Monitor warning)
 - **Files touched:** `device-gateway/serial_gateway.py`, `device-gateway/run-gateway.ps1` (new), `device-gateway/.env.example` (new), `backend/app/core/config.py`, `docs/project-modules/atmos.md`, `docs/task-history.md`
 - **Verification:** live on this machine — COM3 probed at multiple bauds (only 9600 yields clean JSON); gateway running and posting 201s; Mongo `eauto_dev` telemetry rows growing (1993 at check time), latest payload canonical (`temperature_c`), device_states tracked, zero spurious logs/alerts on steady readings; worker on MongoDB store averaged 1 completed hour into `telemetry_hourly`
-- **Commit(s):** pending
-- **PR:** pending
+- **Commit(s):** `664d5c0` + this completion commit
+- **PR:** #4 https://github.com/ashim-nepal/EAuto-app/pull/4
