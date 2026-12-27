@@ -1,6 +1,6 @@
 import type {
   AccessGrant, AlertRecord, AuditLog, DatabaseHealth, Device, DeviceWithKey, HourlyRecord, LatestState, Overview, Project,
-  ProjectLog, ServiceStatus, ServicesHealth, User,
+  ProjectLog, SeriesPoint, ServiceStatus, ServicesHealth, TierRecord, User,
 } from '../types';
 
 /** Public, non-secret API base URL (spec §21). */
@@ -200,9 +200,37 @@ export async function fetchHourlyTelemetry(
   return get(`/projects/${projectId}/telemetry/hourly${qs ? `?${qs}` : ''}`);
 }
 
-export async function triggerRollup(projectId: string, deviceId?: string): Promise<{ hours_rolled: number; raw_deleted: number }> {
-  const qs = deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
-  return post(`/projects/${projectId}/telemetry/rollup${qs}`);
+export async function triggerRollup(projectId: string, deviceId?: string, includeCurrent = false): Promise<{ hours_rolled: number; raw_deleted: number }> {
+  const q = new URLSearchParams();
+  if (deviceId) q.set('device_id', deviceId);
+  if (includeCurrent) q.set('include_current', 'true');
+  const qs = q.toString();
+  return post(`/projects/${projectId}/telemetry/rollup${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchSixHourlyTelemetry(
+  projectId: string,
+  opts: { deviceId?: string; from?: string; to?: string } = {},
+): Promise<{ items: TierRecord[]; total: number }> {
+  const q = new URLSearchParams();
+  if (opts.deviceId) q.set('device_id', opts.deviceId);
+  if (opts.from) q.set('from', opts.from);
+  if (opts.to) q.set('to', opts.to);
+  const qs = q.toString();
+  return get(`/projects/${projectId}/telemetry/sixhourly${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchTelemetrySeries(
+  projectId: string,
+  opts: { deviceId?: string; from: string; to: string; granularity?: string },
+): Promise<{ items: SeriesPoint[]; total: number; granularity: string }> {
+  const q = new URLSearchParams({ from: opts.from, to: opts.to, granularity: opts.granularity ?? 'auto' });
+  if (opts.deviceId) q.set('device_id', opts.deviceId);
+  return get(`/projects/${projectId}/telemetry/series?${q.toString()}`);
+}
+
+export async function fetchAtmosLogs(projectId: string): Promise<{ items: ProjectLog[]; total: number }> {
+  return get(`/projects/${projectId}/logs?category=atmos.status&page=1&page_size=50&sort=newest`);
 }
 
 export async function fetchAlerts(projectId?: string): Promise<AlertRecord[]> {

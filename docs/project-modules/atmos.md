@@ -23,28 +23,40 @@ platform core.
   critical|sensor_error` and back) write exactly one project log
   (`category=atmos.status`, severity info/warning/error) and — for
   warning/critical/sensor_error — one alert. Steady readings are silent.
-- Storage policy: raw telemetry rows are averaged into
-  `telemetry_hourly` (per device-hour avg/min/max/last/count + sensor error
-  count). Raw rows are deleted once their hour has been rolled up and they
-  are older than `TELEMETRY_RAW_RETENTION_HOURS` (default 24). Hourly records
-  are kept for graphs/exports.
-- The worker (`worker/main.py`) runs the rollup loop every
+- Storage ladder (each finer tier is deleted once the coarser average is
+  kept): ingest keeps 1 raw record per device per 15s
+  (`TELEMETRY_KEEP_INTERVAL_SECONDS`, status transitions always kept) ->
+  10-minute averages (`telemetry_10min`, raw 15s rows then deleted) ->
+  hourly averages (`telemetry_hourly`, 10-min rows then deleted) ->
+  6-hour averages (`telemetry_6hourly`, 4 records/day kept long-term,
+  hourly rows then deleted). So a past day retains only its four 6-hourly
+  records; the current day keeps hourly records until each 6-hour block
+  completes. All tiers carry avg/min/max/last/count + sensor error count.
+- The worker (`worker/main.py`) runs the rollup ladder every
   `WORKER_ROLLUP_INTERVAL_SECONDS` (default 60s); `POST
   /api/v1/projects/{project_id}/telemetry/rollup` triggers it manually.
 
 ### Endpoints (project scoped, permission-gated)
 
 - `GET /api/v1/projects/{project_id}/telemetry/latest` (telemetry.view) —
-  latest Atmos device state per device (status, sensor_ok, thresholds).
-- `GET /api/v1/projects/{project_id}/telemetry/hourly`
-  (`from`/`to`/`device_id` optional, telemetry.view) — hourly rollup records.
+  latest Atmos device state per device (status, sensor_ok, thresholds) plus
+  live flags: `is_live` (stored reading within 60s), `sensor_active`
+  (live and sensor_ok), `age_seconds`, `device_status`.
+- `GET /api/v1/projects/{project_id}/telemetry/tenmin` and
+  `.../telemetry/hourly` and `.../telemetry/sixhourly`
+  (`from`/`to`/`device_id` optional, telemetry.view) — tier records,
+  oldest first.
+- `GET /api/v1/projects/{project_id}/telemetry/series`
+  (`device_id`, `from`, `to`, `granularity=auto|15s|10min|hourly|6hourly`;
+  telemetry.view) — unified graph points `{ts, temperature_c,
+  relative_humidity_pct, samples}` (averages, with `*_min`/`*_max` on
+  aggregate tiers); `auto` picks by span and falls back to coarser tiers.
 - `POST /api/v1/projects/{project_id}/telemetry/rollup`
-  (`include_current`, `device_id`; telemetry.export) — average completed
-  hours + prune aged raw rows.
+  (`include_current`, `device_id`; telemetry.export) — run the full ladder
+  (15s -> 10min -> hourly -> 6-hourly) and prune each finer tier.
 - `GET /api/v1/projects/{project_id}/telemetry/export` (`format= csv|json`,
-  `granularity= hourly|raw`, `device_id`, `from`/`to`; telemetry.export) —
-  CSV/JSON downloads. Hourly uses the averaged records; raw uses the
-  retained (not yet pruned) rows.
+  `granularity= raw|tenmin|hourly|6hourly`, `device_id`, `from`/`to`;
+  telemetry.export) — CSV/JSON downloads per tier.
 - `GET /api/v1/projects/{project_id}/analytics/summary`
   (telemetry.view) — quick field stats for dashboards.
 
@@ -65,15 +77,22 @@ the gateway detects the lock, warns, and recovers automatically.
 
 ### UI
 
-- Admin console: Telemetry & Atmos page (nav `/telemetry`) shows latest
-  Atmos states, hourly rollups, alerts and CSV/JSON export buttons
-  (hourly + raw), plus a manual rollup trigger.
-- Mobile: Telemetry screen shows latest Atmos states, hourly rollups,
-  sensor-error count, and download buttons (CSV/JSON, hourly + raw) that
-  write the export into the app document directory.
+- Admin console: Telemetry & Atmos page (nav `/telemetry`) shows live
+  status (LIVE/OFFLINE + sensor ACTIVE/INACTIVE + age) with 15s
+  auto-refresh, an SVG line graph with range (30m-30D) and
+  temperature/humidity filters and threshold lines, hourly + 6-hourly
+  tables, alerts, Atmos status logs with super-admin delete/clear controls
+  (backend-enforced `logs.delete`, audited), CSV/JSON exports and a manual
+  rollup-ladder trigger.
+- Mobile: Telemetry screen shows the same live status with manual refresh
+  and 15s auto-polling, a react-native-svg line graph with range/field
+  filters and threshold lines, hourly + 6-hourly tables, recent 15s
+  readings, and download buttons (CSV/JSON, hourly + raw) that write the
+  export into the app document directory.
 
 ### Verification
 
 - `backend/tests/api/test_atmos.py` — normalisation, status-change-only
-  logs/alerts, hourly averaging + raw pruning, export permissions, and
-  unassigned-user access denial. Full backend suite: 21 passed.
+  logs/alerts, 15s ingest throttle, 10min/hourly/6-hourly ladder with
+  pruning, series endpoint, export permissions, and unassigned-user access
+  denial. Full backend suite: 22 passed.

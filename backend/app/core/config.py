@@ -32,9 +32,12 @@ class Settings(BaseSettings):
 
     seed_demo: bool = True  # dev-only; ignored when app_env == "production"
 
-    # Atmos storage policy: raw readings kept this many hours after their
-    # hour has been averaged into telemetry_hourly, then deleted.
-    telemetry_raw_retention_hours: float = 24.0
+    # Atmos storage ladder: ingest keeps at most one raw record per device
+    # per this many seconds; rollups then average 10min -> hourly -> 6-hourly
+    # and delete each finer tier once the coarser one is kept
+    # (services/telemetry_rollup.py).
+    telemetry_keep_interval_seconds: int = 15
+    telemetry_raw_retention_hours: float = 24.0  # legacy pass-through, see rollup
 
     mqtt_enabled: bool = False
     mqtt_broker_host: str = "localhost"
