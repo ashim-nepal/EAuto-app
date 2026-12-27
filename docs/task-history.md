@@ -166,7 +166,7 @@ Next free task ID: **TASK-013**
 - **Files touched:** `device-gateway/serial_gateway.py`, `device-gateway/run-gateway.ps1` (new), `device-gateway/.env.example` (new), `backend/app/core/config.py`, `docs/project-modules/atmos.md`, `docs/task-history.md`
 - **Verification:** live on this machine — COM3 probed at multiple bauds (only 9600 yields clean JSON); gateway running and posting 201s; Mongo `eauto_dev` telemetry rows growing (1993 at check time), latest payload canonical (`temperature_c`), device_states tracked, zero spurious logs/alerts on steady readings; worker on MongoDB store averaged 1 completed hour into `telemetry_hourly`
 - **Commit(s):** `664d5c0` + this completion commit
-- **PR:** #4 https://github.com/ashim-nepal/EAuto-app/pull/4
+- **PR:** #5 https://github.com/ashim-nepal/EAuto-app/pull/5
 
 <!-- Copy the template from git_update.md §5 for the next task (TASK-013). -->
 
@@ -174,7 +174,7 @@ Next free task ID: **TASK-013**
 - **Date:** 2026-12-27
 - **Branch:** fix/20261227-TASK-011-atmos-gateway-autosave (continued; PR #4)
 - **Type:** feat
-- **Status:** PR opened (updated #4)
+- **Status:** PR opened (#5)
 - **Scope:** backend (ingest throttle, rollup ladder, series/tier endpoints, live fields) · admin-web · mobile · docs
 - **Changes:**
   - Ingest throttle: at most 1 stored raw record per device per 15s (`TELEMETRY_KEEP_INTERVAL_SECONDS`), status transitions always stored; device `last_seen_at` and status-change logs/alerts still run on every reading
@@ -186,4 +186,4 @@ Next free task ID: **TASK-013**
 - **Files touched:** `backend/app/api/v1/endpoints/telemetry.py`, `backend/app/services/telemetry_rollup.py`, `backend/app/core/config.py`, `backend/app/infrastructure/database/store.py`, `backend/app/models/__init__.py`, `backend/tests/api/test_atmos.py`, `mobile/src/features/telemetry/TelemetryScreen.tsx`, `mobile/src/components/ui.tsx`, `mobile/src/services/api.ts`, `mobile/src/types/index.ts`, `mobile/package.json`, `mobile/package-lock.json`, `mobile/app.json`, `admin-web/src/features/telemetry/TelemetryPage.tsx`, `admin-web/src/services/api.ts`, `admin-web/src/types/index.ts`, `docs/project-modules/atmos.md`, `docs/task-history.md`
 - **Verification:** backend pytest 22 passed (atmos tests updated for throttle + ladder + series); live worker restarted on ladder code
 - **Commit(s):** `fe0c88e` + this completion commit
-- **PR:** #4 (updated)
+- **PR:** #5 https://github.com/ashim-nepal/EAuto-app/pull/5
