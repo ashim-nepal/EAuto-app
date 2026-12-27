@@ -138,24 +138,65 @@ def test_hourly_rollup_averages_and_prunes_raw(client, auth_headers, demo_header
 
     summary = client.post("/api/v1/projects/project-atmos/telemetry/rollup", headers=auth_headers).json()
     assert summary["hours_rolled"] >= 1
+    assert summary["tenmin_rolled"] >= 3
+    assert summary["sixhourly_rolled"] >= 1
 
-    hourly = client.get(f"/api/v1/projects/project-atmos/telemetry/hourly?device_id={device['id']}", headers=demo_headers).json()
-    assert hourly["total"] == 1
-    record = hourly["items"][0]
+    # Ladder result for the seeded past day: everything finer than the
+    # 6-hourly tier has been averaged up and deleted (4 records/day kept).
+    six = client.get(f"/api/v1/projects/project-atmos/telemetry/sixhourly?device_id={device['id']}", headers=demo_headers).json()
+    assert six["total"] == 1
+    record = six["items"][0]
     assert record["samples"] == 3
     assert record["temperature_c"]["avg"] == 22.0
     assert record["temperature_c"]["min"] == 20.0
     assert record["temperature_c"]["max"] == 24.0
     assert record["relative_humidity_pct"]["avg"] == 54.0
 
-    # Raw rows older than retention are deleted after rollup.
+    hourly = client.get(f"/api/v1/projects/project-atmos/telemetry/hourly?device_id={device['id']}", headers=demo_headers).json()
+    assert hourly["total"] == 0  # promoted into the 6-hourly tier, then deleted
+    tenmin = client.get(f"/api/v1/projects/project-atmos/telemetry/tenmin?device_id={device['id']}", headers=demo_headers).json()
+    assert tenmin["total"] == 0  # promoted into hourly, then deleted
     history = client.get(f"/api/v1/projects/project-atmos/telemetry/history?device_id={device['id']}", headers=demo_headers).json()
-    assert history["total"] == 0
+    assert history["total"] == 0  # raw 15s rows deleted after 10-min rollup
+
+    # Unified series over the seeded day resolves to the 6-hourly tier.
+    series = client.get(
+        f"/api/v1/projects/project-atmos/telemetry/series?device_id={device['id']}&from=2026-12-20T00:00:00Z&to=2026-12-21T00:00:00Z&granularity=auto",
+        headers=demo_headers,
+    ).json()
+    assert series["granularity"] == "6hourly"
+    assert series["total"] == 1 and series["items"][0]["temperature_c"] == 22.0
 
     # Re-running is idempotent (no double-count, no error).
     client.post("/api/v1/projects/project-atmos/telemetry/rollup", headers=auth_headers)
-    hourly2 = client.get(f"/api/v1/projects/project-atmos/telemetry/hourly?device_id={device['id']}", headers=demo_headers).json()
-    assert hourly2["total"] == 1 and hourly2["items"][0]["samples"] == 3
+    six2 = client.get(f"/api/v1/projects/project-atmos/telemetry/sixhourly?device_id={device['id']}", headers=demo_headers).json()
+    assert six2["total"] == 1 and six2["items"][0]["samples"] == 3
+
+
+def test_ingest_throttle_keeps_one_record_per_15s(client, auth_headers, demo_headers):
+    device = _register_device(client, auth_headers, "atmos-throttle-001")
+
+    first = _ingest(client, device, 1, temperature=17.0)
+    assert first["payload"]["temperature_c"] == 17.0
+
+    # Same-status reading inside the 15s window is accepted but not stored.
+    second = _ingest(client, device, 2, temperature=18.0)
+    assert second.get("throttled") is True
+
+    history = client.get(f"/api/v1/projects/project-atmos/telemetry/history?device_id={device['id']}", headers=demo_headers).json()
+    assert history["total"] == 1
+
+    # A status transition inside the window is always stored.
+    _ingest(client, device, 3, temperature=31.0)
+    history = client.get(f"/api/v1/projects/project-atmos/telemetry/history?device_id={device['id']}", headers=demo_headers).json()
+    assert history["total"] == 2
+
+    # Latest state exposes live/sensor flags for dashboards.
+    latest = client.get("/api/v1/projects/project-atmos/telemetry/latest", headers=demo_headers).json()
+    mine = [s for s in latest if s["device_id"] == device["id"]][0]
+    assert mine["is_live"] is True
+    assert mine["sensor_active"] is True
+    assert mine["status"] == "warning"
 
 
 def test_telemetry_export_permissions_and_content(client, auth_headers, demo_headers):

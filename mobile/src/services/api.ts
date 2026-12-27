@@ -1,7 +1,8 @@
 import { API_V1 } from '../config';
 import { clearRefreshToken, loadRefreshToken, saveRefreshToken } from '../storage/secure';
 import type {
-  Alert, AuthInfo, Command, Device, DeviceState, HourlyRecord, LatestState, Project, ProjectLog, ServiceStatus, Session, TelemetryPoint, User,
+  Alert, AuthInfo, Command, Device, DeviceState, HourlyRecord, LatestState, Project,
+  ProjectLog, SeriesPoint, ServiceStatus, Session, TelemetryPoint, TierRecord, User,
 } from '../types';
 
 export class ApiError extends Error {
@@ -185,6 +186,22 @@ export async function fetchHourlyTelemetry(projectId: string, deviceId?: string)
   if (deviceId) q.set('device_id', deviceId);
   const qs = q.toString();
   return get(`/projects/${projectId}/telemetry/hourly${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchSixHourlyTelemetry(projectId: string, deviceId?: string): Promise<{ items: TierRecord[]; total: number }> {
+  const q = new URLSearchParams();
+  if (deviceId) q.set('device_id', deviceId);
+  const qs = q.toString();
+  return get(`/projects/${projectId}/telemetry/sixhourly${qs ? `?${qs}` : ''}`);
+}
+
+export async function fetchTelemetrySeries(
+  projectId: string,
+  opts: { deviceId?: string; from: string; to: string; granularity?: string } = {} as { from: string; to: string },
+): Promise<{ items: SeriesPoint[]; total: number; granularity: string }> {
+  const q = new URLSearchParams({ from: opts.from, to: opts.to, granularity: opts.granularity ?? 'auto' });
+  if (opts.deviceId) q.set('device_id', opts.deviceId);
+  return get(`/projects/${projectId}/telemetry/series?${q.toString()}`);
 }
 
 /** Fetch an export (csv/json) as text. The API requires telemetry.export permission. */

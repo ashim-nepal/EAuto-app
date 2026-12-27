@@ -5,14 +5,15 @@ Atmos policy (docs/project-modules/atmos.md):
   relative_humidity_pct); effective status is evaluated from thresholds.
 - A project log (and an alert, when warning/critical/sensor_error) is written
   ONLY when the status changes — steady readings produce no log spam.
-- Raw rows are averaged hourly into `telemetry_hourly` and pruned after the
-  retention window (see services/telemetry_rollup.py).
+- Storage ladder: 15s raw -> 10min -> hourly -> 6-hourly averages; each
+  finer tier is deleted once the coarser average is kept (see
+  services/telemetry_rollup.py).
 """
 
 import csv
 import io
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -92,42 +93,58 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
 
     ts = now_utc()
     recorded = _parse_ts(body.recorded_at)
-    doc = {
-        "id": str(uuid.uuid4()),
-        "project_id": device["project_id"],
-        "device_id": device["id"],
-        "protocol_version": body.protocol_version,
-        "message_id": body.message_id,
-        "sequence": body.sequence,
-        "payload": payload,
-        "source": source,
-        "recorded_at": recorded,
-        "received_at": ts,
-        "status": status_value,
-        "sensor_ok": payload.get("sensor_ok") if is_atmos else None,
-    }
     previous = await _latest_state(store, device["id"])
     previous_status = previous.get("status") if previous else None
-    saved = await store.insert("telemetry", doc)
 
-    state_doc = {
-        "id": str(uuid.uuid4()),
-        "device_id": device["id"],
-        "project_id": device["project_id"],
-        "payload": payload,
-        "recorded_at": recorded,
-        "received_at": ts,
-        "status": status_value,
-        "sensor_ok": payload.get("sensor_ok") if is_atmos else None,
-        "thresholds": payload.get("thresholds") if is_atmos else None,
-        "sequence": body.sequence,
-    }
-    await store.insert("device_states", state_doc)
+    # Storage throttle (Atmos ladder): keep at most one raw record per device
+    # per telemetry_keep_interval_seconds, but ALWAYS store status transitions
+    # so anomalies are never throttled away. device last_seen_at (live status)
+    # and status-change logging/alerts run on EVERY reading regardless.
+    keep_interval = get_settings().telemetry_keep_interval_seconds
+    last_stored_at = previous.get("received_at") if previous else None
+    status_changed = is_atmos and status_value != previous_status
+    keep = (
+        last_stored_at is None
+        or status_changed
+        or (ts - last_stored_at).total_seconds() >= keep_interval
+    )
+
     await store.update(
         "devices",
         device["id"],
         {"last_seen_at": ts, "status": "online", "atmos_status": status_value, "updated_at": ts},
     )
+
+    saved = None
+    if keep:
+        doc = {
+            "id": str(uuid.uuid4()),
+            "project_id": device["project_id"],
+            "device_id": device["id"],
+            "protocol_version": body.protocol_version,
+            "message_id": body.message_id,
+            "sequence": body.sequence,
+            "payload": payload,
+            "source": source,
+            "recorded_at": recorded,
+            "received_at": ts,
+            "status": status_value,
+            "sensor_ok": payload.get("sensor_ok") if is_atmos else None,
+        }
+        saved = await store.insert("telemetry", doc)
+        state_doc = {
+            "id": str(uuid.uuid4()),
+            "device_id": device["id"],
+            "project_id": device["project_id"],
+            "payload": payload,
+            "recorded_at": recorded,
+            "received_at": ts,
+            "status": status_value,
+            "sensor_ok": payload.get("sensor_ok") if is_atmos else None,
+            "thresholds": payload.get("thresholds") if is_atmos else None,
+            "sequence": body.sequence,
+        }
+        await store.insert("device_states", state_doc)
 
     # Status-change-only logging: steady readings stay silent.
     if is_atmos and status_value != previous_status and not (previous_status is None and status_value == atmos.STATUS_NORMAL):
@@ -165,6 +182,21 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
                     "created_at": ts,
                 },
             )
+    if saved is None:
+        return {
+            "id": str(uuid.uuid4()),
+            "project_id": device["project_id"],
+            "device_id": device["id"],
+            "sequence": body.sequence,
+            "message_id": body.message_id,
+            "payload": payload,
+            "received_at": ts,
+            "status": status_value,
+            "sensor_ok": payload.get("sensor_ok") if is_atmos else None,
+            "accepted": True,
+            "throttled": True,
+            "duplicate": False,
+        }
     return saved
 
 
@@ -177,7 +209,21 @@ async def latest_telemetry(project_id: str, store=Depends(get_store), user: dict
         current = by_device.get(s["device_id"])
         if not current or s["received_at"] > current["received_at"]:
             by_device[s["device_id"]] = s
-    return list(by_device.values())
+    now = now_utc()
+    devices = {d["id"]: d for d in await store.find("devices", {"project_id": project_id})}
+    enriched = []
+    for state in by_device.values():
+        item = dict(state)
+        received = state.get("received_at")
+        age_seconds = (now - received).total_seconds() if received else None
+        # Live = a stored reading arrived within the last 60s (firmware sends
+        # every ~2.5s and storage keeps 1/15s, so 60s tolerates jitter).
+        item["is_live"] = bool(age_seconds is not None and age_seconds <= 60)
+        item["age_seconds"] = round(age_seconds, 1) if age_seconds is not None else None
+        item["sensor_active"] = bool(item["is_live"] and state.get("sensor_ok") is not False)
+        item["device_status"] = devices.get(state["device_id"], {}).get("status")
+        enriched.append(item)
+    return enriched
 
 
 @router.get("/projects/{project_id}/telemetry/history")
@@ -199,6 +245,35 @@ async def telemetry_history(
     return {"items": sliced, "total": total, "page": page, "page_size": page_size}
 
 
+async def _tier_list(store, project_id: str, device_id: str | None, from_at: str | None, to_at: str | None, coll: str, ts_field: str):
+    filt: dict = {"project_id": project_id}
+    if device_id:
+        filt["device_id"] = device_id
+    items = await store.find(coll, filt)
+    if from_at:
+        start = _parse_ts(from_at)
+        items = [i for i in items if i[ts_field] >= start]
+    if to_at:
+        end = _parse_ts(to_at)
+        items = [i for i in items if i[ts_field] <= end]
+    items.sort(key=lambda x: x[ts_field])
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/projects/{project_id}/telemetry/tenmin")
+async def telemetry_tenmin(
+    project_id: str,
+    device_id: str | None = Query(default=None),
+    from_at: str | None = Query(default=None, alias="from"),
+    to_at: str | None = Query(default=None, alias="to"),
+    store=Depends(get_store),
+    user: dict = Depends(require_project_permission("telemetry.view")),
+):
+    """10-minute averages (current hour only; older hours live in hourly/6-hourly tiers)."""
+    await get_project_or_404(store, project_id)
+    return await _tier_list(store, project_id, device_id, from_at, to_at, "telemetry_10min", "bucket_start")
+
+
 @router.get("/projects/{project_id}/telemetry/hourly")
 async def telemetry_hourly(
     project_id: str,
@@ -208,20 +283,106 @@ async def telemetry_hourly(
     store=Depends(get_store),
     user: dict = Depends(require_project_permission("telemetry.view")),
 ):
-    """Hourly averages (the long-term storage/graph series). Oldest first."""
+    """Hourly averages (current day; completed 6-hour blocks move to the 6-hourly tier). Oldest first."""
     await get_project_or_404(store, project_id)
+    return await _tier_list(store, project_id, device_id, from_at, to_at, "telemetry_hourly", "hour_start")
+
+
+@router.get("/projects/{project_id}/telemetry/sixhourly")
+async def telemetry_sixhourly(
+    project_id: str,
+    device_id: str | None = Query(default=None),
+    from_at: str | None = Query(default=None, alias="from"),
+    to_at: str | None = Query(default=None, alias="to"),
+    store=Depends(get_store),
+    user: dict = Depends(require_project_permission("telemetry.view")),
+):
+    """6-hour averages (4 records/day, kept long-term). Oldest first."""
+    await get_project_or_404(store, project_id)
+    return await _tier_list(store, project_id, device_id, from_at, to_at, "telemetry_6hourly", "block_start")
+
+
+TIER_ORDER = ["15s", "10min", "hourly", "6hourly"]
+TIER_SPECS = {
+    "10min": ("telemetry_10min", "bucket_start"),
+    "hourly": ("telemetry_hourly", "hour_start"),
+    "6hourly": ("telemetry_6hourly", "block_start"),
+}
+
+
+def _series_point(ts, temperature_c, relative_humidity_pct, samples, granularity):
+    return {
+        "ts": ts.isoformat(),
+        "granularity": granularity,
+        "temperature_c": temperature_c,
+        "relative_humidity_pct": relative_humidity_pct,
+        "samples": samples,
+    }
+
+
+@router.get("/projects/{project_id}/telemetry/series")
+async def telemetry_series(
+    project_id: str,
+    device_id: str | None = Query(default=None),
+    from_at: str | None = Query(default=None, alias="from"),
+    to_at: str | None = Query(default=None, alias="to"),
+    granularity: str = Query(default="auto"),
+    store=Depends(get_store),
+    user: dict = Depends(require_project_permission("telemetry.view")),
+):
+    """Unified graph series across the storage ladder.
+
+    granularity=auto picks by span (<=2h: 15s, <=3d: 10min, <=14d: hourly,
+    else 6hourly) and falls back to coarser tiers when a tier has no rows
+    in range (older tiers are pruned once averaged). Points are oldest first:
+    {ts, granularity, temperature_c, relative_humidity_pct, samples} where the
+    metric values are averages (min/max/last/count under *_min/*_max).
+    """
+    await get_project_or_404(store, project_id)
+    end = _parse_ts(to_at) if to_at else now_utc()
+    start = _parse_ts(from_at) if from_at else end - timedelta(hours=2)
+    if granularity == "auto":
+        span_hours = (end - start).total_seconds() / 3600
+        chosen = "15s" if span_hours <= 2 else "10min" if span_hours <= 72 else "hourly" if span_hours <= 336 else "6hourly"
+    elif granularity in ("15s", "raw"):
+        chosen = "15s"
+    else:
+        chosen = granularity
+    order = TIER_ORDER[TIER_ORDER.index(chosen):] if chosen in TIER_ORDER else ["hourly"]
     filt: dict = {"project_id": project_id}
     if device_id:
         filt["device_id"] = device_id
-    items = await store.find("telemetry_hourly", filt)
-    if from_at:
-        start = _parse_ts(from_at)
-        items = [i for i in items if i["hour_start"] >= start]
-    if to_at:
-        end = _parse_ts(to_at)
-        items = [i for i in items if i["hour_start"] <= end]
-    items.sort(key=lambda x: x["hour_start"])
-    return {"items": items, "total": len(items)}
+    for tier in order:
+        if tier == "15s":
+            rows = await store.find("telemetry", filt)
+            rows = sorted((r for r in rows if start <= r["received_at"] <= end), key=lambda r: r["received_at"])
+            points = [
+                _series_point(
+                    r["received_at"],
+                    atmos.numeric_field(r.get("payload") or {}, "temperature_c", "temperature"),
+                    atmos.numeric_field(r.get("payload") or {}, "relative_humidity_pct", "humidity"),
+                    1,
+                    "15s",
+                )
+                for r in rows
+            ]
+        else:
+            coll, ts_field = TIER_SPECS[tier]
+            rows = await store.find(coll, filt)
+            rows = sorted((r for r in rows if start <= r[ts_field] <= end), key=lambda r: r[ts_field])
+            points = []
+            for r in rows:
+                t = r.get("temperature_c") or {}
+                h = r.get("relative_humidity_pct") or {}
+                point = _series_point(r[ts_field], t.get("avg"), h.get("avg"), r.get("samples"), tier)
+                point["temperature_c_min"] = t.get("min")
+                point["temperature_c_max"] = t.get("max")
+                point["relative_humidity_pct_min"] = h.get("min")
+                point["relative_humidity_pct_max"] = h.get("max")
+                points.append(point)
+        if points:
+            return {"items": points, "total": len(points), "granularity": tier, "from": start.isoformat(), "to": end.isoformat()}
+    return {"items": [], "total": 0, "granularity": order[-1], "from": start.isoformat(), "to": end.isoformat()}
 
 
 @router.get("/projects/{project_id}/telemetry/export")
@@ -236,29 +397,35 @@ async def export_telemetry(
     user: dict = Depends(require_project_permission("telemetry.export")),
 ):
     await get_project_or_404(store, project_id)
-    if granularity == "hourly":
+    agg_tiers = {
+        "hourly": ("telemetry_hourly", "hour_start"),
+        "tenmin": ("telemetry_10min", "bucket_start"),
+        "6hourly": ("telemetry_6hourly", "block_start"),
+    }
+    if granularity in agg_tiers:
+        coll, ts_field = agg_tiers[granularity]
         filt: dict = {"project_id": project_id}
         if device_id:
             filt["device_id"] = device_id
-        rows = await store.find("telemetry_hourly", filt)
+        rows = await store.find(coll, filt)
         if from_at:
             start = _parse_ts(from_at)
-            rows = [r for r in rows if r["hour_start"] >= start]
+            rows = [r for r in rows if r[ts_field] >= start]
         if to_at:
             end = _parse_ts(to_at)
-            rows = [r for r in rows if r["hour_start"] <= end]
-        rows.sort(key=lambda r: r["hour_start"])
+            rows = [r for r in rows if r[ts_field] <= end]
+        rows.sort(key=lambda r: r[ts_field])
         await write_audit(store, "telemetry.exported", actor_user_id=user["id"], project_id=project_id, details={"format": format, "granularity": granularity, "count": len(rows)})
         if format == "json":
             return JSONResponse(content=[{k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in r.items()} for r in rows])
         buf = io.StringIO()
         writer = csv.writer(buf)
-        writer.writerow(["hour_start", "device_id", "samples", "temperature_c_avg", "temperature_c_min", "temperature_c_max", "relative_humidity_pct_avg", "relative_humidity_pct_min", "relative_humidity_pct_max", "sensor_error_count"])
+        writer.writerow([ts_field, "device_id", "samples", "temperature_c_avg", "temperature_c_min", "temperature_c_max", "relative_humidity_pct_avg", "relative_humidity_pct_min", "relative_humidity_pct_max", "sensor_error_count"])
         for r in rows:
             t = r.get("temperature_c") or {}
             h = r.get("relative_humidity_pct") or {}
-            writer.writerow([r["hour_start"].isoformat(), r["device_id"], r.get("samples"), t.get("avg"), t.get("min"), t.get("max"), h.get("avg"), h.get("min"), h.get("max"), r.get("sensor_error_count")])
-        return PlainTextResponse(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{project_id}-hourly.csv"'})
+            writer.writerow([r[ts_field].isoformat(), r["device_id"], r.get("samples"), t.get("avg"), t.get("min"), t.get("max"), h.get("avg"), h.get("min"), h.get("max"), r.get("sensor_error_count")])
+        return PlainTextResponse(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{project_id}-{granularity}.csv"'})
 
     # granularity=raw
     filt = {"project_id": project_id}
@@ -297,7 +464,7 @@ async def trigger_rollup(
     store=Depends(get_store),
     user: dict = Depends(require_project_permission("telemetry.export")),
 ):
-    """Average completed hours into telemetry_hourly and prune aged raw rows."""
+    """Run the storage ladder (15s raw -> 10min -> hourly -> 6-hourly) and prune each finer tier."""
     await get_project_or_404(store, project_id)
     settings = get_settings()
     summary = await run_rollups(

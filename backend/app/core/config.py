@@ -1,12 +1,17 @@
 """Typed settings (spec §21). Values come from backend/.env — never hard-code secrets."""
 
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# backend/.env resolved relative to this file (backend/app/core/config.py),
+# so the API, worker and CLIs find the same config from any working directory.
+_BACKEND_ENV = Path(__file__).resolve().parents[2] / ".env"
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=_BACKEND_ENV, env_file_encoding="utf-8", extra="ignore")
 
     app_name: str = "EAuto"
     app_env: str = "development"
@@ -27,9 +32,12 @@ class Settings(BaseSettings):
 
     seed_demo: bool = True  # dev-only; ignored when app_env == "production"
 
-    # Atmos storage policy: raw readings kept this many hours after their
-    # hour has been averaged into telemetry_hourly, then deleted.
-    telemetry_raw_retention_hours: float = 24.0
+    # Atmos storage ladder: ingest keeps at most one raw record per device
+    # per this many seconds; rollups then average 10min -> hourly -> 6-hourly
+    # and delete each finer tier once the coarser one is kept
+    # (services/telemetry_rollup.py).
+    telemetry_keep_interval_seconds: int = 15
+    telemetry_raw_retention_hours: float = 24.0  # legacy pass-through, see rollup
 
     mqtt_enabled: bool = False
     mqtt_broker_host: str = "localhost"
