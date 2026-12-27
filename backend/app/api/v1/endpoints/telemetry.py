@@ -1,16 +1,31 @@
-"""Telemetry ingestion + history (spec §9, §14.1, §16.5). Append-only."""
+"""Telemetry ingestion + history + hourly rollup + export (spec §9, §14.1, §16.5).
 
+Atmos policy (docs/project-modules/atmos.md):
+- Payloads are normalised (temperature -> temperature_c, humidity ->
+  relative_humidity_pct); effective status is evaluated from thresholds.
+- A project log (and an alert, when warning/critical/sensor_error) is written
+  ONLY when the status changes — steady readings produce no log spam.
+- Raw rows are averaged hourly into `telemetry_hourly` and pruned after the
+  retention window (see services/telemetry_rollup.py).
+"""
+
+import csv
+import io
 import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from app.api.deps import get_project_or_404, get_store, require_project_permission
+from app.core.config import get_settings
 from app.core.errors import err
 from app.core.security import hash_token, now_utc
+from app.modules import atmos
 from app.schemas.common import paginate
 from app.schemas.telemetry import TelemetryIngest
-from app.services.audit_service import write_project_log
+from app.services.audit_service import write_audit, write_project_log
+from app.services.telemetry_rollup import run_rollups
 
 router = APIRouter(tags=["telemetry"])
 
@@ -34,7 +49,6 @@ async def _authorize_ingest(request: Request, store, device: dict) -> str:
     if auth.lower().startswith("bearer "):
         from app.api.deps import get_current_user
 
-        # Reuse the auth dependency manually (raises on invalid token).
         user = await get_current_user(request, store)
         from app.core.permissions import user_has_project_permission
 
@@ -42,6 +56,13 @@ async def _authorize_ingest(request: Request, store, device: dict) -> str:
             return "user"
         raise err(403, "forbidden", "Missing permission: telemetry.view")
     raise err(401, "unauthorized", "Device key or user authentication required")
+
+
+async def _latest_state(store, device_id: str) -> dict | None:
+    states = await store.find("device_states", {"device_id": device_id})
+    if not states:
+        return None
+    return max(states, key=lambda s: s["received_at"])
 
 
 @router.post("/devices/{device_id}/telemetry", status_code=201)
@@ -54,6 +75,21 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
         raise err(422, "validation_error", "Unsupported protocol_version")
     if not body.payload:
         raise err(422, "validation_error", "Telemetry payload must not be empty")
+
+    project = await store.get("projects", device["project_id"])
+    is_atmos = bool(project and project.get("module_id") == atmos.MODULE_ID)
+    payload = atmos.normalize_payload(body.payload) if is_atmos else dict(body.payload)
+    status_value = None
+    reasons: list[str] = []
+    if is_atmos:
+        status_value, reasons = atmos.evaluate_status(payload)
+
+    # Duplicate message_id handling (before any logging side-effects)
+    if body.message_id:
+        existing = await store.find_one("telemetry", {"device_id": device["id"], "message_id": body.message_id})
+        if existing:
+            return {**existing, "duplicate": True}
+
     ts = now_utc()
     recorded = _parse_ts(body.recorded_at)
     doc = {
@@ -63,20 +99,72 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
         "protocol_version": body.protocol_version,
         "message_id": body.message_id,
         "sequence": body.sequence,
-        "payload": body.payload,
+        "payload": payload,
         "source": source,
         "recorded_at": recorded,
         "received_at": ts,
+        "status": status_value,
+        "sensor_ok": payload.get("sensor_ok") if is_atmos else None,
     }
-    # Duplicate message_id handling (spec §6/Phase 6)
-    if body.message_id:
-        existing = await store.find_one("telemetry", {"device_id": device["id"], "message_id": body.message_id})
-        if existing:
-            return {**existing, "duplicate": True}
+    previous = await _latest_state(store, device["id"])
+    previous_status = previous.get("status") if previous else None
     saved = await store.insert("telemetry", doc)
-    # Latest state kept separately (spec §9 / Phase 6)
-    await store.insert("device_states", {"id": str(uuid.uuid4()), "device_id": device["id"], "project_id": device["project_id"], "payload": body.payload, "recorded_at": recorded, "received_at": ts})
-    await store.update("devices", device["id"], {"last_seen_at": ts, "status": "online", "updated_at": ts})
+
+    state_doc = {
+        "id": str(uuid.uuid4()),
+        "device_id": device["id"],
+        "project_id": device["project_id"],
+        "payload": payload,
+        "recorded_at": recorded,
+        "received_at": ts,
+        "status": status_value,
+        "sensor_ok": payload.get("sensor_ok") if is_atmos else None,
+        "thresholds": payload.get("thresholds") if is_atmos else None,
+        "sequence": body.sequence,
+    }
+    await store.insert("device_states", state_doc)
+    await store.update(
+        "devices",
+        device["id"],
+        {"last_seen_at": ts, "status": "online", "atmos_status": status_value, "updated_at": ts},
+    )
+
+    # Status-change-only logging: steady readings stay silent.
+    if is_atmos and status_value != previous_status and not (previous_status is None and status_value == atmos.STATUS_NORMAL):
+        severity = atmos.severity_for_status(status_value)
+        message = f"Atmos status {previous_status or 'unknown'} -> {status_value}" + (f": {'; '.join(reasons)}" if reasons else "")
+        await write_project_log(
+            store,
+            device["project_id"],
+            "atmos.status",
+            message,
+            device_id=device["id"],
+            severity=severity,
+            metadata={
+                "previous_status": previous_status,
+                "status": status_value,
+                "reasons": reasons,
+                "sequence": body.sequence,
+                "temperature_c": payload.get("temperature_c"),
+                "relative_humidity_pct": payload.get("relative_humidity_pct"),
+                "thresholds": payload.get("thresholds"),
+            },
+        )
+        if status_value in (atmos.STATUS_WARNING, atmos.STATUS_CRITICAL, atmos.STATUS_SENSOR_ERROR):
+            await store.insert(
+                "alerts",
+                {
+                    "id": str(uuid.uuid4()),
+                    "project_id": device["project_id"],
+                    "device_id": device["id"],
+                    "title": f"Atmos {status_value.replace('_', ' ')}",
+                    "message": message,
+                    "severity": severity,
+                    "state": "active",
+                    "metadata": {"status": status_value, "reasons": reasons, "sequence": body.sequence},
+                    "created_at": ts,
+                },
+            )
     return saved
 
 
@@ -111,6 +199,118 @@ async def telemetry_history(
     return {"items": sliced, "total": total, "page": page, "page_size": page_size}
 
 
+@router.get("/projects/{project_id}/telemetry/hourly")
+async def telemetry_hourly(
+    project_id: str,
+    device_id: str | None = Query(default=None),
+    from_at: str | None = Query(default=None, alias="from"),
+    to_at: str | None = Query(default=None, alias="to"),
+    store=Depends(get_store),
+    user: dict = Depends(require_project_permission("telemetry.view")),
+):
+    """Hourly averages (the long-term storage/graph series). Oldest first."""
+    await get_project_or_404(store, project_id)
+    filt: dict = {"project_id": project_id}
+    if device_id:
+        filt["device_id"] = device_id
+    items = await store.find("telemetry_hourly", filt)
+    if from_at:
+        start = _parse_ts(from_at)
+        items = [i for i in items if i["hour_start"] >= start]
+    if to_at:
+        end = _parse_ts(to_at)
+        items = [i for i in items if i["hour_start"] <= end]
+    items.sort(key=lambda x: x["hour_start"])
+    return {"items": items, "total": len(items)}
+
+
+@router.get("/projects/{project_id}/telemetry/export")
+async def export_telemetry(
+    project_id: str,
+    format: str = Query(default="csv"),
+    granularity: str = Query(default="hourly"),
+    device_id: str | None = Query(default=None),
+    from_at: str | None = Query(default=None, alias="from"),
+    to_at: str | None = Query(default=None, alias="to"),
+    store=Depends(get_store),
+    user: dict = Depends(require_project_permission("telemetry.export")),
+):
+    await get_project_or_404(store, project_id)
+    if granularity == "hourly":
+        filt: dict = {"project_id": project_id}
+        if device_id:
+            filt["device_id"] = device_id
+        rows = await store.find("telemetry_hourly", filt)
+        if from_at:
+            start = _parse_ts(from_at)
+            rows = [r for r in rows if r["hour_start"] >= start]
+        if to_at:
+            end = _parse_ts(to_at)
+            rows = [r for r in rows if r["hour_start"] <= end]
+        rows.sort(key=lambda r: r["hour_start"])
+        await write_audit(store, "telemetry.exported", actor_user_id=user["id"], project_id=project_id, details={"format": format, "granularity": granularity, "count": len(rows)})
+        if format == "json":
+            return JSONResponse(content=[{k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in r.items()} for r in rows])
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(["hour_start", "device_id", "samples", "temperature_c_avg", "temperature_c_min", "temperature_c_max", "relative_humidity_pct_avg", "relative_humidity_pct_min", "relative_humidity_pct_max", "sensor_error_count"])
+        for r in rows:
+            t = r.get("temperature_c") or {}
+            h = r.get("relative_humidity_pct") or {}
+            writer.writerow([r["hour_start"].isoformat(), r["device_id"], r.get("samples"), t.get("avg"), t.get("min"), t.get("max"), h.get("avg"), h.get("min"), h.get("max"), r.get("sensor_error_count")])
+        return PlainTextResponse(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{project_id}-hourly.csv"'})
+
+    # granularity=raw
+    filt = {"project_id": project_id}
+    if device_id:
+        filt["device_id"] = device_id
+    rows = await store.find("telemetry", filt)
+    if from_at:
+        start = _parse_ts(from_at)
+        rows = [r for r in rows if r["received_at"] >= start]
+    if to_at:
+        end = _parse_ts(to_at)
+        rows = [r for r in rows if r["received_at"] <= end]
+    rows.sort(key=lambda r: r["received_at"])
+    await write_audit(store, "telemetry.exported", actor_user_id=user["id"], project_id=project_id, details={"format": format, "granularity": granularity, "count": len(rows)})
+    if format == "json":
+        return JSONResponse(content=[{k: (v.isoformat() if isinstance(v, datetime) else v) for k, v in r.items()} for r in rows])
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["received_at", "device_id", "sequence", "message_id", "temperature_c", "relative_humidity_pct", "status", "sensor_ok"])
+    for r in rows:
+        p = r.get("payload") or {}
+        writer.writerow([
+            r["received_at"].isoformat(), r["device_id"], r.get("sequence"), r.get("message_id"),
+            atmos.numeric_field(p, "temperature_c", "temperature"),
+            atmos.numeric_field(p, "relative_humidity_pct", "humidity"),
+            r.get("status"), r.get("sensor_ok"),
+        ])
+    return PlainTextResponse(buf.getvalue(), media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{project_id}-raw.csv"'})
+
+
+@router.post("/projects/{project_id}/telemetry/rollup")
+async def trigger_rollup(
+    project_id: str,
+    device_id: str | None = Query(default=None),
+    include_current: bool = Query(default=False),
+    store=Depends(get_store),
+    user: dict = Depends(require_project_permission("telemetry.export")),
+):
+    """Average completed hours into telemetry_hourly and prune aged raw rows."""
+    await get_project_or_404(store, project_id)
+    settings = get_settings()
+    summary = await run_rollups(
+        store,
+        retention_hours=settings.telemetry_raw_retention_hours,
+        project_id=project_id,
+        device_id=device_id,
+        include_current=include_current,
+    )
+    await write_audit(store, "telemetry.rollup", actor_user_id=user["id"], project_id=project_id, details={"hours_rolled": summary["hours_rolled"], "raw_deleted": summary["raw_deleted"]})
+    return summary
+
+
 @router.get("/projects/{project_id}/analytics/summary")
 async def analytics_summary(project_id: str, store=Depends(get_store), user: dict = Depends(require_project_permission("telemetry.view"))):
     await get_project_or_404(store, project_id)
@@ -124,4 +324,5 @@ async def analytics_summary(project_id: str, store=Depends(get_store), user: dic
     for key, values in numeric.items():
         fields[key] = {"count": len(values), "min": min(values), "max": max(values), "avg": round(sum(values) / len(values), 4), "latest": values[-1]}
     devices = await store.find("devices", {"project_id": project_id})
-    return {"project_id": project_id, "devices": len(devices), "telemetry_points": len(items), "fields": fields}
+    hourly = await store.find("telemetry_hourly", {"project_id": project_id})
+    return {"project_id": project_id, "devices": len(devices), "telemetry_points": len(items), "hourly_records": len(hourly), "fields": fields}

@@ -14,6 +14,7 @@ const TITLES: Record<string, string> = {
   '/projects': 'Projects & Access',
   '/devices': 'Devices & Credentials',
   '/health': 'Service Health',
+  '/telemetry': 'Telemetry & Atmos',
   '/logs': 'Project Logs',
   '/audit': 'Audit Logs',
   '/settings': 'Settings & Session',
@@ -70,6 +71,7 @@ export function AdminLayout() {
 
         <div className="nav-label">Operate</div>
         {navItem('/', 'Overview', IconGrid, true)}
+        {adminPlus && navItem('/telemetry', 'Telemetry & Atmos', IconActivity)}
         {adminPlus && navItem('/users', 'Users & Roles', IconUsers)}
         {adminPlus && navItem('/projects', 'Projects & Access', IconFolder)}
         {adminPlus && navItem('/devices', 'Devices', IconCpu)}

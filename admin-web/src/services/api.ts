@@ -1,5 +1,5 @@
 import type {
-  AccessGrant, AuditLog, DatabaseHealth, Device, DeviceWithKey, Overview, Project,
+  AccessGrant, AlertRecord, AuditLog, DatabaseHealth, Device, DeviceWithKey, HourlyRecord, LatestState, Overview, Project,
   ProjectLog, ServiceStatus, ServicesHealth, User,
 } from '../types';
 
@@ -184,6 +184,63 @@ export async function deleteLog(projectId: string, logId: string): Promise<void>
 export async function clearLogs(projectId: string): Promise<{ cleared: number }> {
   return post(`/projects/${projectId}/logs/clear`, { confirm: true });
 }
+export async function fetchLatestTelemetry(projectId: string): Promise<LatestState[]> {
+  return get(`/projects/${projectId}/telemetry/latest`);
+}
+
+export async function fetchHourlyTelemetry(
+  projectId: string,
+  opts: { deviceId?: string; from?: string; to?: string } = {},
+): Promise<{ items: HourlyRecord[]; total: number }> {
+  const q = new URLSearchParams();
+  if (opts.deviceId) q.set('device_id', opts.deviceId);
+  if (opts.from) q.set('from', opts.from);
+  if (opts.to) q.set('to', opts.to);
+  const qs = q.toString();
+  return get(`/projects/${projectId}/telemetry/hourly${qs ? `?${qs}` : ''}`);
+}
+
+export async function triggerRollup(projectId: string, deviceId?: string): Promise<{ hours_rolled: number; raw_deleted: number }> {
+  const qs = deviceId ? `?device_id=${encodeURIComponent(deviceId)}` : '';
+  return post(`/projects/${projectId}/telemetry/rollup${qs}`);
+}
+
+export async function fetchAlerts(projectId?: string): Promise<AlertRecord[]> {
+  return get(projectId ? `/alerts?project_id=${encodeURIComponent(projectId)}` : '/alerts');
+}
+
+export async function acknowledgeAlert(alertId: string): Promise<AlertRecord> {
+  return post(`/alerts/${alertId}/acknowledge`);
+}
+
+/** Authenticated file download (telemetry export) returned as a Blob. */
+export async function downloadTelemetry(
+  projectId: string,
+  opts: { format: 'csv' | 'json'; granularity: 'hourly' | 'raw'; deviceId?: string },
+): Promise<Blob> {
+  const q = new URLSearchParams({ format: opts.format, granularity: opts.granularity });
+  if (opts.deviceId) q.set('device_id', opts.deviceId);
+  const path = `/projects/${projectId}/telemetry/export?${q.toString()}`;
+  const doFetch = async (token: string | null) => {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return fetch(`${API_V1}${path}`, { headers });
+  };
+  let res = await doFetch(accessToken);
+  if (res.status === 401 && (await refresh())) {
+    res = await doFetch(accessToken);
+  }
+  if (!res.ok) {
+    let message = `Download failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { error?: { message?: string } };
+      if (body?.error?.message) message = body.error.message;
+    } catch { /* keep default */ }
+    throw new ApiError(res.status, 'download_failed', message);
+  }
+  return res.blob();
+}
+
 export async function fetchAuditLogs(): Promise<{ items: AuditLog[]; total: number }> {
   return get('/admin/audit-logs?page=1&page_size=100');
 }
