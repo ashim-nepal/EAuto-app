@@ -6,7 +6,7 @@ end. Merged entries are historical record â€” do not rewrite them; only the
 current task's entry may be filled in as its flow advances
 (`in-progress â†’ PR opened â†’ merged`).
 
-Next free task ID: **TASK-011**
+Next free task ID: **TASK-013**
 
 ---
 
@@ -148,3 +148,42 @@ Next free task ID: **TASK-011**
 - **Verification:** pytest 21 passed (17 pre-existing + 4 new atmos tests); mobile `npx tsc --noEmit` clean; admin `npx tsc -b` + `npx vite build` OK; COM3 verified present (USB-SERIAL CH340)
 - **Commit(s):** `f2ff759` + this completion commit
 - **PR:** #3 https://github.com/ashim-nepal/EAuto-app/pull/3
+
+<!-- Copy the template from git_update.md §5 for the next task (TASK-012). -->
+
+## TASK-011 - Fix Atmos COM3 gateway autosave (9600 baud, config file, retry queue, worker Mongo settings)
+- **Date:** 2026-12-27
+- **Branch:** fix/20261227-TASK-011-atmos-gateway-autosave
+- **Type:** fix
+- **Status:** in-progress (PR pending)
+- **Scope:** device-gateway · backend config · docs
+- **Changes:**
+  - Root causes of "no serial data received": gateway defaulted to 115200 baud (firmware is 9600), no gateway process was running with device credentials, Arduino IDE Serial Monitor held COM3 exclusively, and the worker launched from repo root silently fell back to the in-memory store (cwd-relative .env)
+  - `device-gateway/serial_gateway.py`: default baud 9600; config from env vars or `device-gateway/.env`; chunk-buffered line parsing (no split-line loss); in-memory retry queue for failed uploads; backend reachability check and HTTP error bodies in logs; port-locked hint with backoff recovery
+  - `device-gateway/run-gateway.ps1` launcher + `device-gateway/.env.example`; real key rotated for seeded device `device-atmos-001` in MongoDB (`api_key_hash`) and stored only in gitignored `device-gateway/.env`; device record corrected to Arduino Uno / usb_serial
+  - `backend/app/core/config.py`: `env_file` resolved relative to the backend package, so API/worker/CLIs load `backend/.env` from any working directory (missing file still tolerated for CI)
+  - Docs: Atmos runbook device-ingest section updated (9600 baud, config, launcher, Serial Monitor warning)
+- **Files touched:** `device-gateway/serial_gateway.py`, `device-gateway/run-gateway.ps1` (new), `device-gateway/.env.example` (new), `backend/app/core/config.py`, `docs/project-modules/atmos.md`, `docs/task-history.md`
+- **Verification:** live on this machine — COM3 probed at multiple bauds (only 9600 yields clean JSON); gateway running and posting 201s; Mongo `eauto_dev` telemetry rows growing (1993 at check time), latest payload canonical (`temperature_c`), device_states tracked, zero spurious logs/alerts on steady readings; worker on MongoDB store averaged 1 completed hour into `telemetry_hourly`
+- **Commit(s):** `664d5c0` + this completion commit
+- **PR:** #5 https://github.com/ashim-nepal/EAuto-app/pull/5
+
+<!-- Copy the template from git_update.md §5 for the next task (TASK-013). -->
+
+## TASK-012 - Atmos storage ladder (15s/10min/hourly/6-hourly), live status + graphs in admin/mobile, Atmos log controls
+- **Date:** 2026-12-27
+- **Branch:** fix/20261227-TASK-011-atmos-gateway-autosave (continued; PR #4)
+- **Type:** feat
+- **Status:** PR opened (#5)
+- **Scope:** backend (ingest throttle, rollup ladder, series/tier endpoints, live fields) · admin-web · mobile · docs
+- **Changes:**
+  - Ingest throttle: at most 1 stored raw record per device per 15s (`TELEMETRY_KEEP_INTERVAL_SECONDS`), status transitions always stored; device `last_seen_at` and status-change logs/alerts still run on every reading
+  - Rollup ladder (`services/telemetry_rollup.py` rewritten): 15s raw -> 10-min averages (raw deleted) -> hourly averages (10-min deleted) -> 6-hour averages, 4 records/day kept (hourly deleted). New `telemetry_10min` + `telemetry_6hourly` collections/indexes
+  - Endpoints: `GET telemetry/tenmin`, `telemetry/sixhourly`, unified `telemetry/series` (auto tier by span with coarser fallback); export granularities tenmin/6hourly; `telemetry/latest` gains `is_live` (60s), `sensor_active`, `age_seconds`, `device_status`
+  - Mobile: live sensor status card (LIVE/OFFLINE, ACTIVE/INACTIVE, age) with manual refresh + 15s auto-poll; react-native-svg `LineChart` with threshold lines; range filters 30m-30D and temperature/humidity toggle; hourly + 6-hourly tables; `fetchTelemetrySeries`/`fetchSixHourlyTelemetry` client
+  - Admin: Telemetry page gains auto-refresh toggle (15s), LIVE/sensor columns, SVG line graph with range/field filters and threshold lines, 6-hourly table, Atmos status-log table with two-step delete and clear-all controls (backend `logs.delete`, super-admin bypass, audited)
+  - Docs: Atmos runbook storage ladder, endpoints, UI and verification updated
+- **Files touched:** `backend/app/api/v1/endpoints/telemetry.py`, `backend/app/services/telemetry_rollup.py`, `backend/app/core/config.py`, `backend/app/infrastructure/database/store.py`, `backend/app/models/__init__.py`, `backend/tests/api/test_atmos.py`, `mobile/src/features/telemetry/TelemetryScreen.tsx`, `mobile/src/components/ui.tsx`, `mobile/src/services/api.ts`, `mobile/src/types/index.ts`, `mobile/package.json`, `mobile/package-lock.json`, `mobile/app.json`, `admin-web/src/features/telemetry/TelemetryPage.tsx`, `admin-web/src/services/api.ts`, `admin-web/src/types/index.ts`, `docs/project-modules/atmos.md`, `docs/task-history.md`
+- **Verification:** backend pytest 22 passed (atmos tests updated for throttle + ladder + series); live worker restarted on ladder code
+- **Commit(s):** `fe0c88e` + this completion commit
+- **PR:** #5 https://github.com/ashim-nepal/EAuto-app/pull/5

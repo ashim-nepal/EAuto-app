@@ -134,6 +134,37 @@ export interface LatestState {
   thresholds?: Record<string, number> | null;
   sequence?: number | null;
   received_at?: string | null;
+  is_live?: boolean | null;
+  sensor_active?: boolean | null;
+  age_seconds?: number | null;
+  device_status?: string | null;
+}
+
+export interface TierRecord {
+  id: string;
+  project_id: string;
+  device_id: string;
+  bucket_start?: string | null;
+  hour_start?: string | null;
+  block_start?: string | null;
+  temperature_c: FieldStats | null;
+  relative_humidity_pct: FieldStats | null;
+  sensor_error_count: number;
+  samples: number;
+  first_at?: string | null;
+  last_at?: string | null;
+}
+
+export interface SeriesPoint {
+  ts: string;
+  granularity: string;
+  temperature_c: number | null;
+  relative_humidity_pct: number | null;
+  temperature_c_min?: number | null;
+  temperature_c_max?: number | null;
+  relative_humidity_pct_min?: number | null;
+  relative_humidity_pct_max?: number | null;
+  samples: number;
 }
 
 export interface AlertRecord {

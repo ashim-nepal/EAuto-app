@@ -4,6 +4,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
 import { colors, radius, spacing } from '../theme';
 
 export type IconName = keyof typeof Ionicons.glyphMap;
@@ -198,6 +199,55 @@ export function BarChart({ values, height = 120 }: { values: number[]; height?: 
           <View style={[styles.bar, { height: Math.max(4, (Math.abs(v) / max) * (height - 16)) }]} />
         </View>
       ))}
+    </View>
+  );
+}
+
+/** Line chart with optional warning/critical threshold lines (react-native-svg, bundled in Expo Go). */
+export function LineChart({ values, labels, height = 160, warningLine, criticalLine, color = '#2f7bff' }: {
+  values: number[];
+  labels?: string[];
+  height?: number;
+  warningLine?: number;
+  criticalLine?: number;
+  color?: string;
+}) {
+  const W = 320;
+  const H = height;
+  const PAD = 10;
+  if (!values.length) return <Muted>No numeric data yet</Muted>;
+  const all = [...values, ...(warningLine !== undefined ? [warningLine] : []), ...(criticalLine !== undefined ? [criticalLine] : [])];
+  let min = Math.min(...all);
+  let max = Math.max(...all);
+  if (min === max) { min -= 1; max += 1; }
+  const spanPad = (max - min) * 0.15;
+  min -= spanPad;
+  max += spanPad;
+  const x = (i: number) => (values.length === 1 ? W / 2 : PAD + (i * (W - PAD * 2)) / (values.length - 1));
+  const y = (v: number) => H - PAD - ((v - min) / (max - min)) * (H - PAD * 2);
+  const pts = values.map((v, i) => `${x(i)},${y(v)}`).join(' ');
+  return (
+    <View>
+      <Svg width="100%" height={H} viewBox={`0 0 ${W} ${H}`}>
+        {[0.25, 0.5, 0.75].map((f) => (
+          <Line key={String(f)} x1={PAD} x2={W - PAD} y1={H * f} y2={H * f} stroke="#334155" strokeWidth={0.5} opacity={0.5} />
+        ))}
+        {warningLine !== undefined && (
+          <>
+            <Line x1={PAD} x2={W - PAD} y1={y(warningLine)} y2={y(warningLine)} stroke="#f59e0b" strokeWidth={1} strokeDasharray="5,4" />
+            <SvgText x={W - PAD - 2} y={y(warningLine) - 3} fill="#f59e0b" fontSize="9" textAnchor="end">{`warn ${warningLine}`}</SvgText>
+          </>
+        )}
+        {criticalLine !== undefined && (
+          <>
+            <Line x1={PAD} x2={W - PAD} y1={y(criticalLine)} y2={y(criticalLine)} stroke="#f43f5e" strokeWidth={1} strokeDasharray="5,4" />
+            <SvgText x={W - PAD - 2} y={y(criticalLine) - 3} fill="#f43f5e" fontSize="9" textAnchor="end">{`critical ${criticalLine}`}</SvgText>
+          </>
+        )}
+        <Polyline points={pts} fill="none" stroke={color} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
+        <Circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r={3.5} fill={color} />
+      </Svg>
+      {labels && labels.length ? <Muted>{labels[0]} to {labels[labels.length - 1]}</Muted> : null}
     </View>
   );
 }
