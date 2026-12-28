@@ -1,65 +1,52 @@
 import React from 'react';
 import { View } from 'react-native';
-import { projectById, useAuth } from '../../hooks/useAuth';
-import { useNav } from '../../navigation/Navigator';
 import * as api from '../../services/api';
-import { Card, ErrorBox, GhostButton, Loading, Muted, Screen, StatusDot, Subtitle, Title, useAsync } from '../../components/ui';
-import { formatTime, hasPermission } from '../../types';
+import { Card, ErrorBox, IconTile, Muted, StatusDot, StatusPill, Title, useAsync } from '../../components/ui';
+import { GatewayControl } from '../../components/GatewayControl';
+import { TelemetryScreen } from '../telemetry/TelemetryScreen';
+import { formatTime } from '../../types';
 
+/**
+ * Station page (e.g. tapping "Atmos Station 001"): the Atmos dashboard itself,
+ * filtered to this station — no separate "Telemetry history" page and no
+ * "Remote controls" (this project is sensor-only / read-only).
+ */
 export function DeviceDetailScreen({ projectId, deviceId }: { projectId: string; deviceId: string }) {
-  const { info } = useAuth();
-  const nav = useNav();
-  const project = projectById(info, projectId);
   const device = useAsync(() => api.fetchDevice(deviceId), [deviceId]);
-  const latest = useAsync(() => api.fetchLatestTelemetry(projectId), [projectId]);
+  const d = device.data;
 
-  const canRemote = hasPermission(project, 'device.control.remote');
-  const caps = device.data?.capabilities ?? [];
-  const controlCaps = caps.filter((c) => !c.endsWith('.read'));
+  const headerInfo = device.error ? (
+    <ErrorBox message={device.error} />
+  ) : (
+    <Card>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <IconTile icon="hardware-chip" tone="cyan" size={42} iconSize={21} />
+        <View style={{ flex: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <StatusDot status={d?.status} />
+            <Title>{d?.name ?? 'Atmos Station'}</Title>
+          </View>
+          <Muted>{d?.device_key ?? deviceId} · {d?.hardware_platform ?? '—'} · firmware {d?.firmware_version ?? '—'}</Muted>
+        </View>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+        <StatusPill icon="radio" tone={d?.status === 'online' ? 'success' : 'danger'} label={(d?.status ?? 'unknown').toUpperCase()} />
+        {d?.firmware_device_id ? <StatusPill icon="code-outline" tone="info" label={`FW ${d.firmware_device_id}`} /> : null}
+        <StatusPill icon="wifi" tone="info" label={d?.connectivity ?? '—'} />
+        <StatusPill icon="time-outline" tone="muted" label={`Seen ${formatTime(d?.last_seen_at)}`} />
+      </View>
+      <Muted>Capabilities: {(d?.capabilities ?? []).join(', ') || 'none'}{device.loading ? ' · loading station info…' : ''}</Muted>
+      <GatewayControl />
+    </Card>
+  );
 
   return (
-    <Screen>
-      <GhostButton label="‹ Back" onPress={() => nav.back()} />
-      {device.loading ? (
-        <Loading />
-      ) : device.error ? (
-        <ErrorBox message={device.error} />
-      ) : (
-        <>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <StatusDot status={device.data?.status} />
-            <Title>{device.data?.name ?? deviceId}</Title>
-          </View>
-          <Subtitle>
-            {device.data?.device_key} · {device.data?.hardware_platform ?? '—'} · firmware {device.data?.firmware_version ?? '—'}
-          </Subtitle>
-          <Muted>Connectivity: {device.data?.connectivity ?? '—'} · Last seen: {formatTime(device.data?.last_seen_at)}</Muted>
-          <Muted>Capabilities: {caps.join(', ') || 'none'}</Muted>
-
-          <Card>
-            <Title>Latest readings</Title>
-            {latest.loading ? (
-              <Loading label="Loading readings…" />
-            ) : latest.data?.filter((s) => s.device_id === deviceId).length ? (
-              latest.data
-                .filter((s) => s.device_id === deviceId)
-                .map((s) => (
-                  <Muted key={s.id}>
-                    {formatTime(s.received_at)} — {Object.entries(s.payload).map(([k, v]) => `${k}: ${String(v)}`).join('  ')}
-                  </Muted>
-                ))
-            ) : (
-              <Muted>No readings from this device yet.</Muted>
-            )}
-          </Card>
-
-          <GhostButton label="Telemetry history" onPress={() => nav.go({ name: 'Telemetry', projectId, deviceId })} />
-          {controlCaps.length > 0 ? (
-            <GhostButton label={canRemote ? 'Remote controls' : 'Remote controls (no permission)'} onPress={() => nav.go({ name: 'Controls', projectId, deviceId })} />
-          ) : null}
-          {!canRemote && controlCaps.length > 0 ? <Muted>You need device.control.remote permission to send commands.</Muted> : null}
-        </>
-      )}
-    </Screen>
+    <TelemetryScreen
+      projectId={projectId}
+      deviceId={deviceId}
+      deviceName={d?.name}
+      headerInfo={headerInfo}
+    />
   );
 }
+

@@ -114,15 +114,11 @@ async def rollup_tenmin(store, project_id: str, device_id: str, start: datetime,
     for row in in_bucket:
         if await store.delete("telemetry", row["id"]):
             deleted += 1
-    # device_states mirror the raw readings; prune the rolled bucket too so
-    # state history stays bounded to the current bucket (latest-state reads
-    # only ever need the newest row).
-    states_deleted = 0
-    for st in await store.find("device_states", {"device_id": device_id, "project_id": project_id}):
-        if start <= st["received_at"] < end:
-            if await store.delete("device_states", st["id"]):
-                states_deleted += 1
-    return {"tenmin_id": doc["id"], "samples": len(in_bucket), "raw_deleted": deleted, "states_deleted": states_deleted}
+    # device_states is a single current-state document per device (upserted
+    # at ingest), NOT reading history — never pruned here, or a silent
+    # station would vanish from the latest-state/liveness read. Retention
+    # (services/maintenance.py) deletes only legacy duplicate state rows.
+    return {"tenmin_id": doc["id"], "samples": len(in_bucket), "raw_deleted": deleted, "states_deleted": 0}
 
 
 async def rollup_hour(store, project_id: str, device_id: str, start: datetime, *, now: datetime) -> dict | None:

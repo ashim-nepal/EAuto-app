@@ -221,6 +221,21 @@ def test_telemetry_export_permissions_and_content(client, auth_headers, demo_hea
     assert isinstance(as_json.json(), list)
 
 
+def test_gateway_endpoints_admin_only_and_shape(client, auth_headers, demo_headers):
+    # Serial gateway control (/admin/gateway/*) is admin-only; shape is stable
+    # regardless of whether a gateway happens to be running on this machine.
+    assert client.get("/api/v1/admin/gateway/status", headers=demo_headers).status_code == 403
+    assert client.post("/api/v1/admin/gateway/start", headers=demo_headers).status_code == 403
+    assert client.post("/api/v1/admin/gateway/stop", headers=demo_headers).status_code == 403
+
+    res = client.get("/api/v1/admin/gateway/status", headers=auth_headers)
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["state"] in ("running", "stopped")
+    assert "pid" in body and "serial_ports" in body and "log_tail" in body
+    assert body["expected_port"]
+
+
 def test_unassigned_user_cannot_read_atmos_telemetry(client, auth_headers):
     email = "atmos-outsider@eauto.local"
     created = client.post(

@@ -20,6 +20,12 @@ Configuration (precedence: environment variables > device-gateway/.env file
   EAUTO_DEVICE_KEY     device API key shown once at registration (required)
   EAUTO_SERIAL_PORT    (default COM3)
   EAUTO_SERIAL_BAUD    (default 9600 - the Atmos firmware speed)
+  EAUTO_FIRMWARE_DEVICE_ID
+                       only forward readings whose payload "device_id"
+                       equals this (default "atmos-001"). COM3 may be shared
+                       with other projects' boards — their readings are
+                       ignored here and never reach (or falsely activate)
+                       this device in the backend.
 
 Usage (PowerShell):
   powershell -File device-gateway/run-gateway.ps1
@@ -34,6 +40,7 @@ the Serial Monitor tab; this gateway keeps retrying and recovers alone.
 This process is NOT part of the mobile app (spec 3.1).
 """
 
+import atexit
 import json
 import os
 import time
@@ -70,6 +77,8 @@ DEVICE_ID = cfg("EAUTO_DEVICE_ID")
 DEVICE_KEY = cfg("EAUTO_DEVICE_KEY")
 PORT = cfg("EAUTO_SERIAL_PORT", "COM3")
 BAUD = int(cfg("EAUTO_SERIAL_BAUD", "9600"))
+# Firmware identity expected on this port (payload "device_id" field).
+EXPECTED_FIRMWARE_DEVICE_ID = cfg("EAUTO_FIRMWARE_DEVICE_ID", "atmos-001")
 
 
 def parse_lines(raw: str) -> list[dict]:
@@ -86,6 +95,11 @@ def parse_lines(raw: str) -> list[dict]:
     if isinstance(parsed, list):
         return [item for item in parsed if isinstance(item, dict)]
     return []
+
+
+def reading_matches(payload: dict) -> bool:
+    """True only for readings from THIS station's firmware on the shared port."""
+    return str(payload.get("device_id") or "") == EXPECTED_FIRMWARE_DEVICE_ID
 
 
 def to_envelope(payload: dict) -> dict:
@@ -144,11 +158,33 @@ def flush_pending(pending: deque) -> None:
         pending.popleft()
 
 
+PIDFILE = Path(__file__).resolve().parent / "gateway.pid"
+
+
+def _write_pidfile() -> None:
+    try:
+        PIDFILE.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _remove_pidfile() -> None:
+    try:
+        if PIDFILE.read_text(encoding="utf-8").strip() == str(os.getpid()):
+            PIDFILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def main() -> int:
     if not DEVICE_ID or not DEVICE_KEY:
         print("Set EAUTO_DEVICE_ID and EAUTO_DEVICE_KEY (env vars or device-gateway/.env); "
               "register the device in admin-web, the key is shown once at registration.")
         return 2
+    # Backend gateway control (app/services/gateway_control.py) tracks us by
+    # this pidfile, whoever launched us.
+    _write_pidfile()
+    atexit.register(_remove_pidfile)
     try:
         import serial  # pyserial (device-gateway/requirements.txt)
     except ImportError:
@@ -180,6 +216,10 @@ def main() -> int:
                                 print(f"[gateway] ignoring invalid line: {line[:120]}", flush=True)
                                 continue
                             for payload in readings:
+                                if not reading_matches(payload):
+                                    print(f"[gateway] ignoring reading for other device_id={payload.get('device_id')!r} "
+                                          f"(expected {EXPECTED_FIRMWARE_DEVICE_ID!r} on {PORT})", flush=True)
+                                    continue
                                 pending.append(payload)
                     flush_pending(pending)
                     now = time.monotonic()

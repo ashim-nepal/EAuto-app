@@ -4,7 +4,8 @@ import { projectById, useAuth } from '../../hooks/useAuth';
 import { useNav } from '../../navigation/Navigator';
 import * as api from '../../services/api';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, Empty, ErrorBox, GhostButton, IconTile, Loading, Muted, Screen, StatusDot, Subtitle, Title, useAsync } from '../../components/ui';
+import { BackButton, Card, Empty, ErrorBox, GhostButton, IconTile, Loading, Muted, Screen, StatusDot, Subtitle, Title, useAsync } from '../../components/ui';
+import { GatewayControl } from '../../components/GatewayControl';
 import { colors } from '../../theme';
 import { formatTime, hasPermission } from '../../types';
 
@@ -17,15 +18,20 @@ export function ProjectDetailScreen({ projectId }: { projectId: string }) {
 
   return (
     <Screen>
-      <GhostButton label="‹ Back" onPress={() => nav.back()} />
+      <BackButton onPress={() => nav.back()} />
       <Title>{project?.name ?? projectId}</Title>
       <Subtitle>{project?.description ?? 'Project overview'}</Subtitle>
       <Muted>Module: {project?.module_id ?? 'generic'} · Permissions: {(project?.my_permissions ?? []).join(', ') || '—'}</Muted>
 
       <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-        <GhostButton label="Telemetry history" onPress={() => nav.go({ name: 'Telemetry', projectId })} />
+        <GhostButton label="Atmos dashboard" onPress={() => nav.go({ name: 'Telemetry', projectId })} />
         <GhostButton label="Project logs" onPress={() => nav.go({ name: 'Logs', projectId })} />
       </View>
+
+      {/* Serial gateway activation is per-project hardware: only projects
+          with a serial-fed module (Atmos) show it, right here on the
+          landing page alongside the dashboard/logs actions. */}
+      {project?.module_id === 'atmos' ? <GatewayControl /> : null}
 
       <Title>Devices</Title>
       {devices.loading ? <Loading /> : devices.error ? <ErrorBox message={devices.error} /> : !devices.data?.length ? (

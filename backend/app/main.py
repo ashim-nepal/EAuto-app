@@ -1,5 +1,6 @@
 """EAuto API — FastAPI application factory (spec Phase 1–2)."""
 
+import asyncio
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -12,9 +13,22 @@ from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import get_logger, setup_logging
 from app.infrastructure.database.store import create_store
+from app.services.maintenance import run_maintenance_cycle
 from app.services.seed import seed_demo
 
 log = get_logger("eauto.api")
+
+
+async def _maintenance_loop(store, settings) -> None:
+    """Slim-database upkeep inside the API process: rollup tiers, stale-device
+    offline sweep (opens offline fault episodes), retention pruning. Runs
+    even when the standalone worker is not deployed."""
+    while True:
+        await asyncio.sleep(settings.maintenance_interval_seconds)
+        try:
+            await run_maintenance_cycle(store)
+        except Exception as exc:  # keep the API alive on maintenance errors
+            log.warning("maintenance cycle failed (%s)", type(exc).__name__)
 
 
 @asynccontextmanager
@@ -28,8 +42,14 @@ async def lifespan(app: FastAPI):
         seeded = await seed_demo(store)
         if seeded:
             log.info("development demo data seeded (see README for local credentials)")
+    maintenance_task = None
+    if settings.maintenance_enabled:
+        maintenance_task = asyncio.create_task(_maintenance_loop(store, settings))
     log.info("%s API ready (env=%s, store=%s)", settings.app_name, settings.app_env, getattr(store, "mode", "?"))
     yield
+    if maintenance_task is not None:
+        maintenance_task.cancel()
+        await asyncio.gather(maintenance_task, return_exceptions=True)
     await store.close()
     log.info("shutdown complete")
 

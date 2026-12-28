@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 from app.core.config import get_settings  # noqa: E402
 from app.infrastructure.database.store import create_store  # noqa: E402
 from app.services.audit_service import write_system_event  # noqa: E402
-from app.services.telemetry_rollup import run_rollups  # noqa: E402
+from app.services.maintenance import run_maintenance_cycle  # noqa: E402
 
 
 async def heartbeat_loop(store, interval: int) -> None:
@@ -35,14 +35,20 @@ async def heartbeat_loop(store, interval: int) -> None:
 
 
 async def rollup_loop(store, settings, interval: int) -> None:
-    """Hourly-average completed hours and prune aged raw rows (Atmos policy)."""
+    """Rollup tiers + stale-device offline sweep + 24h retention pruning."""
     while True:
         try:
-            summary = await run_rollups(store, retention_hours=settings.telemetry_raw_retention_hours)
+            cycle = await run_maintenance_cycle(store)
+            summary = cycle["rollup"]
             if summary["hours_rolled"]:
                 print(f"[worker] rollup: {summary['hours_rolled']} hour(s) averaged, {summary['raw_deleted']} raw deleted", flush=True)
+            if cycle["sweep"]["marked_offline"] or cycle["sweep"]["offline_faults_started"]:
+                print(f"[worker] stale sweep: {cycle['sweep']}", flush=True)
+            pruned = {k: v for k, v in cycle["retention"].items() if k != "cutoff" and v}
+            if pruned:
+                print(f"[worker] retention pruned: {pruned}", flush=True)
         except Exception as exc:  # keep heartbeat alive on rollup errors
-            print(f"[worker] rollup error ({type(exc).__name__})", flush=True)
+            print(f"[worker] maintenance error ({type(exc).__name__})", flush=True)
         await asyncio.sleep(interval)
 
 
