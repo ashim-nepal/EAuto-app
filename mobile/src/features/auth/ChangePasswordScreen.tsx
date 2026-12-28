@@ -4,7 +4,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { useNav } from '../../navigation/Navigator';
 import * as api from '../../services/api';
 import { Ionicons } from '@expo/vector-icons';
-import { Card, ErrorBox, Field, GhostButton, GradientHeader, Muted, OkText, PrimaryButton, Screen } from '../../components/ui';
+import { BackButton, Card, ErrorBox, Field, GhostButton, GradientHeader, Muted, OkText, PrimaryButton, Screen } from '../../components/ui';
 import { colors } from '../../theme';
 
 interface Check { label: string; ok: boolean }
@@ -59,7 +59,7 @@ export function ChangePasswordScreen({ forced = false }: { forced?: boolean }) {
 
   return (
     <Screen>
-      {!forced ? <GhostButton label="‹ Back" onPress={() => nav.back()} /> : null}
+      {!forced ? <BackButton onPress={() => nav.back()} /> : null}
       <GradientHeader
         icon="lock-closed"
         title={forced ? 'Set a new password' : 'Change password'}

@@ -95,6 +95,7 @@ async def seed_demo(store) -> dict | None:
             "id": DEMO_DEVICE_ID,
             "project_id": ATMOS_PROJECT_ID,
             "device_key": "atmos-station-001",
+            "firmware_device_id": "atmos-001",
             "name": "Atmos Station 001",
             "hardware_platform": "ESP32",
             "firmware_version": "0.1.0-demo",
@@ -102,8 +103,10 @@ async def seed_demo(store) -> dict | None:
             "protocol_version": 1,
             "capabilities": ["temperature.read", "humidity.read", "led.green.set", "buzzer.set"],
             "api_key_hash": hash_token(api_key),
-            "status": "online",
-            "last_seen_at": ts,
+            # Never seen yet: offline until the first real reading arrives
+            # (effective status is freshness-computed on read regardless).
+            "status": "offline",
+            "last_seen_at": None,
             "created_at": ts,
             "updated_at": ts,
         },

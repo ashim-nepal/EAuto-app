@@ -75,6 +75,60 @@ start it with `device-gateway/run-gateway.ps1`. Only one process may own
 COM3: close the Arduino IDE Serial Monitor tab while the gateway runs —
 the gateway detects the lock, warns, and recovers automatically.
 
+### Liveness, firmware identity and fault episodes
+
+- **Effective status is computed from `last_seen_at` on every read**
+  (`DEVICE_LIVE_WINDOW_SECONDS`, default 60s): a station with no accepted
+  reading inside the window reads `offline` (helpers in
+  `backend/app/services/maintenance.py`), regardless of any stale stored
+  `devices.status`. New/seeded devices start `offline` with
+  `last_seen_at=None`. `/telemetry/latest` returns one entry per registered
+  device — including silent ones (offline, with `age_seconds`) — so a
+  station never vanishes or falsely shows online.
+- **Shared-port firmware gate:** COM3 may carry several projects' boards.
+  A device may declare `firmware_device_id` (Atmos station: `"atmos-001"`,
+  set by the seed and at registration). The gateway only forwards payloads
+  whose `device_id` matches `EAUTO_FIRMWARE_DEVICE_ID`, and ingest rejects
+  mismatched/missing ids with 422 **before** touching `last_seen_at` — so
+  another project's data on the same port can never activate this station.
+  A device is ACTIVE only while the gateway owns COM3 *and* fresh
+  `atmos-001` readings arrive.
+- **Fault episodes (`fault_events`, one doc per episode):** warning /
+  critical / sensor_error transitions open (or touch) an episode; returning
+  to normal closes it with `ended_at` + `duration_seconds`. The stale sweep
+  opens an `offline` episode starting at the last-seen time when a station
+  goes silent, closed with its duration on reconnect. Alerts from the
+  departed status are auto-resolved. Repeated faulty readings update the
+  single open episode instead of writing one log per reading.
+
+### Slim-database retention & maintenance cycle
+
+`run_maintenance_cycle` (API lifespan task every
+`MAINTENANCE_INTERVAL_SECONDS`, and the worker) runs: rollup ladder →
+stale-device sweep → retention (`DATA_RETENTION_HOURS`, default 24h).
+Deleted once older than the window: raw 15s, 10-min and hourly tiers
+(after rollup), info-severity project logs, resolved alerts, system events
+(worker heartbeats), and duplicate `device_states` history rows.
+`device_states` itself is now **one current-state document per device**
+(upserted at ingest by device id). Retained long-term: `fault_events`
+(episodes + durations), `telemetry_6hourly` aggregates (4/day/device,
+including `sensor_error_count`), warning/error transition logs, and
+`audit_logs`. Set `MAINTENANCE_ENABLED=false` to disable the in-API loop.
+
+### Gateway control from the backend
+
+- `GET /api/v1/admin/gateway/status`, `POST /api/v1/admin/gateway/start`,
+  `POST /api/v1/admin/gateway/stop` (super_admin/admin only, audited;
+  `backend/app/services/gateway_control.py`). Start spawns the gateway
+  detached (own process group on Windows, survives API restarts) using the
+  backend venv Python when present (pyserial lives there), appending to
+  `device-gateway/gateway.log`; status reports pid, managed-by-backend,
+  serial ports present and the log tail. The gateway writes
+  `device-gateway/gateway.pid`, so a manually launched gateway is also
+  detected and stoppable from the backend. If the Serial Monitor holds
+  COM3, start succeeds but the log tail shows the retry/`Access is denied`
+  lines until the monitor is closed.
+
 ### UI
 
 - Admin console: Telemetry & Atmos page (nav `/telemetry`) shows live
@@ -84,15 +138,29 @@ the gateway detects the lock, warns, and recovers automatically.
   tables, alerts, Atmos status logs with super-admin delete/clear controls
   (backend-enforced `logs.delete`, audited), CSV/JSON exports and a manual
   rollup-ladder trigger.
-- Mobile: Telemetry screen shows the same live status with manual refresh
-  and 15s auto-polling, a react-native-svg line graph with range/field
-  filters and threshold lines, hourly + 6-hourly tables, recent 15s
-  readings, and download buttons (CSV/JSON, hourly + raw) that write the
-  export into the app document directory.
+- Mobile: tapping a station (e.g. Atmos Station 001) opens its own tabbed
+  report dashboard (Overview / Live / Charts / Records / Errors) with
+  line/area/bar/dots graphs, threshold-aware colouring and labels, premium
+  sensor-error and record cards, and CSV/JSON exports. The project landing
+  page shows the gateway Start/Stop control (Atmos projects only) alongside
+  the Atmos dashboard and Project logs buttons, and the same control is on
+  the station page. Backend polling is **opt-in per project/device**: a
+  "Live refresh" toggle (off by default, remembered per project in secure
+  storage) enables the 15s poll; otherwise data loads once on open and via
+  the manual Refresh button, keeping backend load minimal.
 
 ### Verification
 
 - `backend/tests/api/test_atmos.py` — normalisation, status-change-only
   logs/alerts, 15s ingest throttle, 10min/hourly/6-hourly ladder with
-  pruning, series endpoint, export permissions, and unassigned-user access
-  denial. Full backend suite: 22 passed.
+  pruning, series endpoint, export permissions, gateway-endpoint gating,
+  and unassigned-user access denial.
+- `backend/tests/api/test_device_liveness_retention.py` — unplugged station
+  reads offline everywhere (single offline fault episode with duration),
+  foreign/missing firmware `device_id` rejected without activating the
+  device, sensor-fault episode lifecycle, and the 24h retention keep/delete
+  matrix.
+- `backend/tests/api/test_gateway_control.py` — backend gateway
+  start/stop/status bookkeeping with a faked process (spawn-once, pidfile
+  detection of externally started gateways, stale pidfile cleanup).
+  Full backend suite: 30 passed. Mobile: `npm run typecheck` clean.

@@ -20,6 +20,10 @@ class ProjectPatch(BaseModel):
 class DeviceCreate(BaseModel):
     id: str | None = Field(default=None, max_length=120)
     device_key: str = Field(min_length=1, max_length=120)
+    # Firmware identity expected in telemetry payloads ("device_id" field,
+    # e.g. "atmos-001"). Readings from any other firmware id on a shared
+    # serial port are rejected and never count as device activity.
+    firmware_device_id: str | None = Field(default=None, max_length=120)
     name: str = Field(min_length=1, max_length=200)
     hardware_platform: str | None = Field(default=None, max_length=120)
     firmware_version: str | None = Field(default=None, max_length=60)
@@ -30,6 +34,7 @@ class DeviceCreate(BaseModel):
 
 class DevicePatch(BaseModel):
     name: str | None = None
+    firmware_device_id: str | None = None
     firmware_version: str | None = None
     connectivity: str | None = None
     capabilities: list[str] | None = None

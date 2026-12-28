@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { projectById, useAuth } from '../../hooks/useAuth';
 import { useNav } from '../../navigation/Navigator';
 import * as api from '../../services/api';
-import { Card, Chip, Empty, ErrorBox, GhostButton, Loading, Muted, Screen, SeverityBadge, Subtitle, Title, useAsync } from '../../components/ui';
+import { BackButton, Card, Chip, Empty, ErrorBox, GhostButton, Loading, Muted, Screen, SeverityBadge, Subtitle, Title, useAsync } from '../../components/ui';
 import { formatTime, hasPermission } from '../../types';
 
 const SEVERITIES = ['all', 'info', 'warning', 'error'];
@@ -41,7 +41,7 @@ export function LogsScreen({ projectId }: { projectId: string }) {
 
   return (
     <Screen>
-      <GhostButton label="‹ Back" onPress={() => nav.back()} />
+      <BackButton onPress={() => nav.back()} />
       <Title>Project logs</Title>
       <Subtitle>Remote commands, alerts and device events. Local joystick movement is intentionally NOT logged here.</Subtitle>
 

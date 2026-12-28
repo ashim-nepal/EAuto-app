@@ -39,6 +39,19 @@ class Settings(BaseSettings):
     telemetry_keep_interval_seconds: int = 15
     telemetry_raw_retention_hours: float = 24.0  # legacy pass-through, see rollup
 
+    # Freshness + slim-database maintenance (services/maintenance.py):
+    # a device is ONLINE only while a reading arrived within this window
+    # (firmware sends every ~2.5s); after it the effective status is OFFLINE
+    # no matter what stale value is stored in the devices collection.
+    device_live_window_seconds: int = 60
+    # Normal/routine data (raw + 10min + hourly tiers, info logs, resolved
+    # alerts, system events, duplicate device_states) older than this is
+    # deleted by the retention sweep. Fault episodes (with duration) and
+    # 6-hourly aggregates are retained as the long-term record.
+    data_retention_hours: float = 24.0
+    maintenance_enabled: bool = True
+    maintenance_interval_seconds: int = 60
+
     mqtt_enabled: bool = False
     mqtt_broker_host: str = "localhost"
     mqtt_broker_port: int = 8883

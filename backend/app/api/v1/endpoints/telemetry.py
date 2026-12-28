@@ -26,6 +26,9 @@ from app.modules import atmos
 from app.schemas.common import paginate
 from app.schemas.telemetry import TelemetryIngest
 from app.services.audit_service import write_audit, write_project_log
+from app.services.maintenance import (
+    ABNORMAL_STATUSES, age_seconds, close_faults, effective_status, run_retention_cleanup, start_or_touch_fault,
+)
 from app.services.telemetry_rollup import run_rollups
 
 router = APIRouter(tags=["telemetry"])
@@ -85,6 +88,23 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
     if is_atmos:
         status_value, reasons = atmos.evaluate_status(payload)
 
+    # Firmware identity gate (shared COM3 across projects): when this device
+    # declares a firmware_device_id (e.g. "atmos-001"), only payloads carrying
+    # exactly that "device_id" count as activity from this station. Foreign
+    # readings are rejected BEFORE last_seen_at/status are touched, so data
+    # from another project's board on the same port can never mark this
+    # device online/active.
+    expected_firmware_id = device.get("firmware_device_id")
+    if expected_firmware_id:
+        firmware_id = payload.get("device_id") if isinstance(payload, dict) else None
+        if str(firmware_id or "") != str(expected_firmware_id):
+            raise err(
+                422,
+                "validation_error",
+                f"Telemetry device_id {firmware_id!r} does not match this device's "
+                f"firmware_device_id {expected_firmware_id!r}; reading ignored",
+            )
+
     # Duplicate message_id handling (before any logging side-effects)
     if body.message_id:
         existing = await store.find_one("telemetry", {"device_id": device["id"], "message_id": body.message_id})
@@ -132,8 +152,11 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
             "sensor_ok": payload.get("sensor_ok") if is_atmos else None,
         }
         saved = await store.insert("telemetry", doc)
+        # device_states is ONE current-state document per device (fixed id),
+        # upserted — not an append-only history. Retention prunes any legacy
+        # duplicate rows; dashboards only ever read the newest state.
         state_doc = {
-            "id": str(uuid.uuid4()),
+            "id": device["id"],
             "device_id": device["id"],
             "project_id": device["project_id"],
             "payload": payload,
@@ -144,12 +167,62 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
             "thresholds": payload.get("thresholds") if is_atmos else None,
             "sequence": body.sequence,
         }
-        await store.insert("device_states", state_doc)
+        if await store.get("device_states", device["id"]):
+            await store.update(
+                "device_states", device["id"],
+                {k: v for k, v in state_doc.items() if k != "id"},
+            )
+            state_doc = {**state_doc, "id": device["id"]}
+        else:
+            await store.insert("device_states", state_doc)
+
+    # Fault episodes: exactly one document per episode (not one per reading).
+    # Abnormal status opens/touches its episode; returning to normal closes
+    # every open episode with its duration; any reading ends an offline episode.
+    closed_faults: list[dict] = []
+    if is_atmos:
+        if status_value in ABNORMAL_STATUSES:
+            await close_faults(store, device["id"], ts, fault_types={"offline"})
+            if keep:
+                await start_or_touch_fault(
+                    store,
+                    project_id=device["project_id"],
+                    device_id=device["id"],
+                    fault_type=status_value,
+                    severity=atmos.severity_for_status(status_value),
+                    message=f"Atmos {status_value}" + (f": {'; '.join(reasons)}" if reasons else ""),
+                    ts=ts,
+                    payload=payload,
+                )
+        elif status_value == atmos.STATUS_NORMAL:
+            closed_faults = await close_faults(store, device["id"], ts)
+        else:
+            await close_faults(store, device["id"], ts, fault_types={"offline"})
 
     # Status-change-only logging: steady readings stay silent.
+    logged_transition = False
     if is_atmos and status_value != previous_status and not (previous_status is None and status_value == atmos.STATUS_NORMAL):
+        logged_transition = True
         severity = atmos.severity_for_status(status_value)
         message = f"Atmos status {previous_status or 'unknown'} -> {status_value}" + (f": {'; '.join(reasons)}" if reasons else "")
+        metadata = {
+            "previous_status": previous_status,
+            "status": status_value,
+            "reasons": reasons,
+            "sequence": body.sequence,
+            "temperature_c": payload.get("temperature_c"),
+            "relative_humidity_pct": payload.get("relative_humidity_pct"),
+            "thresholds": payload.get("thresholds"),
+        }
+        if closed_faults:
+            metadata["closed_faults"] = [
+                {
+                    "fault_type": f.get("fault_type"),
+                    "started_at": f["started_at"].isoformat() if f.get("started_at") else None,
+                    "duration_seconds": f.get("duration_seconds"),
+                }
+                for f in closed_faults
+            ]
         await write_project_log(
             store,
             device["project_id"],
@@ -157,16 +230,13 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
             message,
             device_id=device["id"],
             severity=severity,
-            metadata={
-                "previous_status": previous_status,
-                "status": status_value,
-                "reasons": reasons,
-                "sequence": body.sequence,
-                "temperature_c": payload.get("temperature_c"),
-                "relative_humidity_pct": payload.get("relative_humidity_pct"),
-                "thresholds": payload.get("thresholds"),
-            },
+            metadata=metadata,
         )
+        # Resolve alerts left over from the status we just left.
+        if previous_status in ABNORMAL_STATUSES:
+            for alert in await store.find("alerts", {"device_id": device["id"], "state": "active"}):
+                if (alert.get("metadata") or {}).get("status") == previous_status:
+                    await store.update("alerts", alert["id"], {"state": "resolved", "resolved_at": ts})
         if status_value in (atmos.STATUS_WARNING, atmos.STATUS_CRITICAL, atmos.STATUS_SENSOR_ERROR):
             await store.insert(
                 "alerts",
@@ -182,6 +252,25 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
                     "created_at": ts,
                 },
             )
+    # Reconnected after an offline episode with no atmos status transition to
+    # log (e.g. was normal, went silent, came back normal): one info log
+    # carrying the offline duration (the fault_events episode keeps it long-term).
+    if is_atmos and not logged_transition:
+        for fault in closed_faults:
+            if fault.get("fault_type") == "offline":
+                await write_project_log(
+                    store,
+                    device["project_id"],
+                    "device",
+                    f"Device back online after {fault.get('duration_seconds')}s offline",
+                    device_id=device["id"],
+                    severity="info",
+                    metadata={
+                        "fault_type": "offline",
+                        "started_at": fault["started_at"].isoformat() if fault.get("started_at") else None,
+                        "duration_seconds": fault.get("duration_seconds"),
+                    },
+                )
     if saved is None:
         return {
             "id": str(uuid.uuid4()),
@@ -202,6 +291,13 @@ async def ingest_telemetry(device_id: str, body: TelemetryIngest, request: Reque
 
 @router.get("/projects/{project_id}/telemetry/latest")
 async def latest_telemetry(project_id: str, store=Depends(get_store), user: dict = Depends(require_project_permission("telemetry.view"))):
+    """One entry per registered device — including silent/offline ones.
+
+    Freshness comes from devices.last_seen_at (updated on every accepted
+    reading): a station with no signal inside the live window is reported
+    OFFLINE (is_live=false) with its age, never as online. Devices that have
+    never reported still appear, as an offline entry with no readings.
+    """
     await get_project_or_404(store, project_id)
     states = await store.find("device_states", {"project_id": project_id})
     by_device: dict[str, dict] = {}
@@ -210,18 +306,36 @@ async def latest_telemetry(project_id: str, store=Depends(get_store), user: dict
         if not current or s["received_at"] > current["received_at"]:
             by_device[s["device_id"]] = s
     now = now_utc()
-    devices = {d["id"]: d for d in await store.find("devices", {"project_id": project_id})}
     enriched = []
-    for state in by_device.values():
-        item = dict(state)
-        received = state.get("received_at")
-        age_seconds = (now - received).total_seconds() if received else None
-        # Live = a stored reading arrived within the last 60s (firmware sends
-        # every ~2.5s and storage keeps 1/15s, so 60s tolerates jitter).
-        item["is_live"] = bool(age_seconds is not None and age_seconds <= 60)
-        item["age_seconds"] = round(age_seconds, 1) if age_seconds is not None else None
-        item["sensor_active"] = bool(item["is_live"] and state.get("sensor_ok") is not False)
-        item["device_status"] = devices.get(state["device_id"], {}).get("status")
+    for device in await store.find("devices", {"project_id": project_id}):
+        state = by_device.get(device["id"])
+        eff_status = effective_status(device, now)
+        live = eff_status == "online"
+        age = age_seconds(device, now)
+        if state is not None:
+            item = dict(state)
+            item["is_live"] = live
+            item["age_seconds"] = round(age, 1) if age is not None else None
+            item["sensor_active"] = bool(live and state.get("sensor_ok") is not False)
+            item["device_status"] = eff_status
+        else:
+            last_seen = device.get("last_seen_at")
+            item = {
+                "id": device["id"],
+                "device_id": device["id"],
+                "project_id": project_id,
+                "payload": {},
+                "status": device.get("atmos_status"),
+                "sensor_ok": None,
+                "thresholds": None,
+                "sequence": None,
+                "recorded_at": last_seen,
+                "received_at": last_seen,
+                "is_live": live,
+                "age_seconds": round(age, 1) if age is not None else None,
+                "sensor_active": False,
+                "device_status": eff_status,
+            }
         enriched.append(item)
     return enriched
 
@@ -464,7 +578,7 @@ async def trigger_rollup(
     store=Depends(get_store),
     user: dict = Depends(require_project_permission("telemetry.export")),
 ):
-    """Run the storage ladder (15s raw -> 10min -> hourly -> 6-hourly) and prune each finer tier."""
+    """Run the storage ladder (15s raw -> 10min -> hourly -> 6-hourly), prune aged routine data."""
     await get_project_or_404(store, project_id)
     settings = get_settings()
     summary = await run_rollups(
@@ -474,6 +588,7 @@ async def trigger_rollup(
         device_id=device_id,
         include_current=include_current,
     )
+    summary["retention"] = await run_retention_cleanup(store)
     await write_audit(store, "telemetry.rollup", actor_user_id=user["id"], project_id=project_id, details={"hours_rolled": summary["hours_rolled"], "raw_deleted": summary["raw_deleted"]})
     return summary
 

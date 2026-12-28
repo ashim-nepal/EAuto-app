@@ -11,7 +11,6 @@ import { ProjectsScreen } from './features/projects/ProjectsScreen';
 import { ProjectDetailScreen } from './features/projects/ProjectDetailScreen';
 import { DeviceDetailScreen } from './features/devices/DeviceDetailScreen';
 import { TelemetryScreen } from './features/telemetry/TelemetryScreen';
-import { ControlsScreen } from './features/controls/ControlsScreen';
 import { LogsScreen } from './features/logs/LogsScreen';
 import { AlertsScreen } from './features/alerts/AlertsScreen';
 import { ProfileScreen } from './features/profile/ProfileScreen';
@@ -82,9 +81,6 @@ function Shell() {
       break;
     case 'Telemetry':
       content = <TelemetryScreen projectId={route.projectId} deviceId={route.deviceId} />;
-      break;
-    case 'Controls':
-      content = <ControlsScreen projectId={route.projectId} deviceId={route.deviceId} />;
       break;
     case 'Logs':
       content = <LogsScreen projectId={route.projectId} />;

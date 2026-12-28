@@ -3,6 +3,7 @@ import os
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("SEED_DEMO", "true")
 os.environ.setdefault("MONGODB_URI", "")
+os.environ.setdefault("MAINTENANCE_ENABLED", "false")  # tests drive rollup/retention explicitly
 os.environ.setdefault("JWT_SECRET", "test-secret-not-for-production")
 
 import pytest

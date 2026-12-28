@@ -1,7 +1,7 @@
 import { API_V1 } from '../config';
 import { clearRefreshToken, loadRefreshToken, saveRefreshToken } from '../storage/secure';
 import type {
-  Alert, AuthInfo, Command, Device, DeviceState, HourlyRecord, LatestState, Project,
+  Alert, AuthInfo, Command, Device, DeviceState, GatewayStatus, HourlyRecord, LatestState, Project,
   ProjectLog, SeriesPoint, ServiceStatus, Session, TelemetryPoint, TierRecord, User,
 } from '../types';
 
@@ -236,6 +236,19 @@ export async function deleteLog(projectId: string, logId: string): Promise<void>
 
 export async function clearLogs(projectId: string): Promise<{ cleared: number }> {
   return post(`/projects/${projectId}/logs/clear`, { confirm: true });
+}
+
+// ---- Serial gateway control (backend-managed; admin/super_admin only) ----
+export async function fetchGatewayStatus(): Promise<GatewayStatus> {
+  return get<GatewayStatus>('/admin/gateway/status');
+}
+
+export async function startGateway(): Promise<GatewayStatus> {
+  return post<GatewayStatus>('/admin/gateway/start');
+}
+
+export async function stopGateway(): Promise<GatewayStatus> {
+  return post<GatewayStatus>('/admin/gateway/stop');
 }
 
 // ---- Alerts ----

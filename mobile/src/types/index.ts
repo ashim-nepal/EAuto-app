@@ -28,6 +28,8 @@ export interface Device {
   id: string;
   project_id: string;
   device_key: string;
+  /** Firmware identity expected in payloads, e.g. "atmos-001" (shared COM3 safety). */
+  firmware_device_id?: string | null;
   name: string;
   hardware_platform?: string | null;
   firmware_version?: string | null;
@@ -177,6 +179,18 @@ export interface ServiceStatus {
   status: 'available' | 'unavailable';
   message: string;
   checked_at: string;
+}
+
+/** Serial gateway (COM3 bridge) state, controlled from the backend. */
+export interface GatewayStatus {
+  state: 'running' | 'stopped';
+  pid: number | null;
+  managed_by_backend: boolean;
+  started_at?: string | null;
+  exit_code?: number | null;
+  expected_port: string;
+  serial_ports: string[];
+  log_tail: string[];
 }
 
 export function hasPermission(project: Project | undefined | null, permission: string): boolean {

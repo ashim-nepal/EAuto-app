@@ -21,7 +21,7 @@ log = get_logger("eauto.db")
 COLLECTIONS = (
     "users", "sessions", "projects", "project_access", "devices", "device_credentials",
     "device_states", "telemetry", "telemetry_10min", "telemetry_hourly", "telemetry_6hourly", "commands", "automations", "automation_runs",
-    "alerts", "project_logs", "audit_logs", "system_events", "health_checks",
+    "alerts", "project_logs", "audit_logs", "system_events", "health_checks", "fault_events",
 )
 
 
@@ -110,6 +110,8 @@ class MongoStore:
             ("project_logs", [("project_id", 1), ("created_at", -1)], {}),
             ("audit_logs", [("created_at", -1), ("actor_user_id", 1)], {}),
             ("alerts", [("project_id", 1), ("state", 1), ("created_at", -1)], {}),
+            ("fault_events", [("device_id", 1), ("ended_at", 1), ("started_at", -1)], {}),
+            ("fault_events", [("project_id", 1), ("started_at", -1)], {}),
             ("sessions", [("expires_at", 1)], {"expireAfterSeconds": 86400 * 30}),
         ]
         for coll, keys, opts in specs:

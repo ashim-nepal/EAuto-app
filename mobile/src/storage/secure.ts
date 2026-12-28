@@ -20,6 +20,29 @@ export async function clearRefreshToken(): Promise<void> {
   await SecureStore.deleteItemAsync(REFRESH_KEY);
 }
 
+/**
+ * Per-project "live refresh" preference (poll backend every 15s or not).
+ * Keyed by project (+ optional device) so each project remembers its own
+ * choice independently. Default OFF — polling is opt-in to save backend load.
+ */
+function liveRefreshKey(projectId: string, deviceId?: string): string {
+  return `eauto.live_refresh.${projectId}.${deviceId ?? 'all'}`;
+}
+
+export async function loadLiveRefresh(projectId: string, deviceId?: string): Promise<boolean> {
+  try {
+    return (await SecureStore.getItemAsync(liveRefreshKey(projectId, deviceId))) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export async function saveLiveRefresh(projectId: string, deviceId: string | undefined, on: boolean): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(liveRefreshKey(projectId, deviceId), on ? 'on' : 'off');
+  } catch { /* preference is best-effort */ }
+}
+
 export async function getOrCreateDeviceId(): Promise<string> {
   const existing = await SecureStore.getItemAsync(DEVICE_KEY);
   if (existing) return existing;

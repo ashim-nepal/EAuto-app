@@ -10,6 +10,7 @@ from app.core.permissions import accessible_project_ids
 from app.core.security import hash_token, new_opaque_token, now_utc
 from app.schemas.project import DeviceCreate, DevicePatch, ProjectCreate, ProjectPatch
 from app.services.audit_service import write_audit, write_project_log
+from app.services.maintenance import enrich_device
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 devices_router = APIRouter(prefix="/devices", tags=["devices"])
@@ -68,7 +69,9 @@ async def list_devices(project_id: str, store=Depends(get_store), user: dict = D
     await get_project_or_404(store, project_id)
     devices = await store.find("devices", {"project_id": project_id})
     devices.sort(key=lambda d: d.get("created_at"))
-    return [{k: v for k, v in d.items() if k != "api_key_hash"} for d in devices]
+    # Effective (freshness-computed) status — a stale stored "online" is
+    # reported offline once no reading has arrived inside the live window.
+    return [enrich_device({k: v for k, v in d.items() if k != "api_key_hash"}) for d in devices]
 
 
 @router.post("/{project_id}/devices", status_code=201)
@@ -84,6 +87,7 @@ async def create_device(project_id: str, body: DeviceCreate, store=Depends(get_s
             "id": body.id or str(uuid.uuid4()),
             "project_id": project_id,
             "device_key": body.device_key,
+            "firmware_device_id": body.firmware_device_id,
             "name": body.name,
             "hardware_platform": body.hardware_platform,
             "firmware_version": body.firmware_version,
@@ -112,7 +116,7 @@ async def get_device(device_id: str, store=Depends(get_store), user: dict = Depe
 
     if not await user_has_project_permission(store, user, device["project_id"], "device.view"):
         raise err(403, "forbidden", "Missing permission: device.view")
-    return {k: v for k, v in device.items() if k != "api_key_hash"}
+    return enrich_device({k: v for k, v in device.items() if k != "api_key_hash"})
 
 
 @devices_router.patch("/{device_id}")
@@ -127,4 +131,4 @@ async def patch_device(device_id: str, body: DevicePatch, store=Depends(get_stor
     patch = {k: v for k, v in body.model_dump(exclude_none=True).items()}
     patch["updated_at"] = now_utc()
     updated = await store.update("devices", device_id, patch)
-    return {k: v for k, v in updated.items() if k != "api_key_hash"}
+    return enrich_device({k: v for k, v in updated.items() if k != "api_key_hash"})

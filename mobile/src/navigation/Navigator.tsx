@@ -13,7 +13,6 @@ export type Route =
   | { name: 'ProjectDetail'; projectId: string }
   | { name: 'DeviceDetail'; projectId: string; deviceId: string }
   | { name: 'Telemetry'; projectId: string; deviceId?: string }
-  | { name: 'Controls'; projectId: string; deviceId: string }
   | { name: 'Logs'; projectId: string }
   | { name: 'ChangePassword' };
 
